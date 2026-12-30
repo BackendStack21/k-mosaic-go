@@ -79,6 +79,7 @@ check-site:
 	sh site/install.sh --dry-run
 	sh site/install.sh --tui --dry-run
 	node --check site/app.js
+	node -e 'const fs=require("fs"); const cfg=JSON.parse(fs.readFileSync("wrangler.jsonc","utf8").replace(/^\s*\/\/.*$$/gm,"")); if(cfg.assets?.directory!=="./site") throw new Error("wrangler.jsonc must publish ./site"); if(!fs.existsSync("site/_headers")) throw new Error("missing site/_headers"); if(fs.existsSync("site/CNAME")) throw new Error("unexpected GitHub Pages site/CNAME");'
 
 cross-build:
 	@for entry in \

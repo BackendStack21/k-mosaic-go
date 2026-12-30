@@ -56,12 +56,13 @@ jobs:
             exit 1
           fi
 
-      - name: Validate install.sh and site scripts
+      - name: Validate install.sh, Cloudflare config, and site scripts
         run: |
           set -eu
           sh -n site/install.sh
           bash -n site/install.sh
           node --check site/app.js
+          node -e 'const fs=require("fs"); const cfg=JSON.parse(fs.readFileSync("wrangler.jsonc","utf8").replace(/^\s*\/\/.*$/gm,"")); if(cfg.assets?.directory!=="./site") throw new Error("wrangler.jsonc must publish ./site"); if(!fs.existsSync("site/_headers")) throw new Error("missing site/_headers"); if(fs.existsSync("site/CNAME")) throw new Error("unexpected GitHub Pages site/CNAME");'
           for pair in \
             Linux/x86_64 Linux/aarch64 Linux/i686 Linux/armv7l Linux/riscv64 Linux/ppc64le Linux/s390x \
             Darwin/x86_64 Darwin/arm64 \

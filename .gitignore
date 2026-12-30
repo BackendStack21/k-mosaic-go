@@ -60,3 +60,4 @@ tmp/
 /tui/cmd/k-mosaic-tui/k-mosaic-tui
 go.work
 go.work.sum
+.wrangler/

@@ -1,0 +1,14 @@
+// Cloudflare Workers static assets: the landing page at k-mosaic.21no.de.
+// Only site/ is published (headers in site/_headers). No build step is needed:
+// site/ is committed directly, including install.sh and the promo video.
+{
+  "$schema": "https://unpkg.com/wrangler@latest/config-schema.json",
+  "name": "k-mosaic",
+  "compatibility_date": "2026-10-23",
+  "assets": {
+    "directory": "./site",
+    "not_found_handling": "none"
+  },
+  "workers_dev": true,
+  "preview_urls": false
+}
