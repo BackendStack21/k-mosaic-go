@@ -8,22 +8,22 @@
         {
           pill: "00:00 Intro",
           time: 0,
-          caption: "38-second walkthrough captured from the real compiled k-mosaic-cli and k-mosaic-tui (first-party kTerminalUI) binaries with synthesized stereo SFX."
+          caption: "40-second walkthrough captured from the real compiled k-mosaic-cli and k-mosaic-tui (first-party kTerminalUI) v3.0.1 binaries with synthesized stereo SFX."
         },
         {
-          pill: "00:04 Hardened CLI",
-          time: 4.3,
-          caption: "One-line SHA-256 verified install, Category 5 ML-KEM-1024 + HQC-256 keygen (0600 atomic SK), KMOS3-Envelope seal, and 32 B Wire v5 header inspection."
+          pill: "00:05 Hardened CLI",
+          time: 4.6,
+          caption: "Category 5 ML-KEM-1024 + HQC-256 keygen (0600 atomic SK), KMOS3-Envelope seal with AAD, and 32 B Wire v5 header inspection."
         },
         {
-          pill: "00:15 TUI Vault & Open",
-          time: 15.1,
+          pill: "00:18 TUI Vault & Open",
+          time: 17.8,
           caption: "k-mosaic-tui inspects vault.sk reading 16 B only (never the master seed), context-jumps with [o] to auto-pair vault.sk + ledger.kmos, and decrypts in-place."
         },
         {
-          pill: "00:24 FIPS Verify & Policy",
-          time: 23.8,
-          caption: "Auto-paired streaming FIPS 204+205 verification (VALID in 6 ms) followed by live suite.Policy enforcement toggling NIST L5 and Finalized FIPS Only."
+          pill: "00:26 FIPS Verify & Policy",
+          time: 26.0,
+          caption: "Explicit-key streaming FIPS 204+205 verification showing the trusted key SHA-256 fingerprint, followed by live suite.Policy enforcement toggling NIST L5 and Finalized FIPS Only."
         }
       ]
     },
@@ -318,7 +318,7 @@
       if (counter) {
         if (isVideo) {
           const cur = promoVideo ? promoVideo.currentTime : 0;
-          const dur = promoVideo && Number.isFinite(promoVideo.duration) && promoVideo.duration > 0 ? promoVideo.duration : 38;
+          const dur = promoVideo && Number.isFinite(promoVideo.duration) && promoVideo.duration > 0 ? promoVideo.duration : 40;
           counter.textContent = fmtSec(cur) + " / " + fmtSec(dur);
         } else {
           counter.textContent = "Step " + (stepIdx + 1) + " / 4";
