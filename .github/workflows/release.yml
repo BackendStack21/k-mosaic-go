@@ -1,0 +1,150 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Optional release tag for dry-run build (e.g., v3.0.0)'
+        required: false
+        default: 'v3.0.0-dryrun'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Pre-Release Security & Correctness Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+
+      - name: Check zero external dependencies
+        run: |
+          test ! -e go.sum
+          ! grep -E '^[[:space:]]*(require|replace)([[:space:]]|\()' go.mod
+          test "$(go list -m all | wc -l)" -eq 1
+
+      - name: Validate install.sh syntax and all 14 target pairs
+        run: |
+          set -eu
+          sh -n site/install.sh
+          bash -n site/install.sh
+          for pair in \
+            Linux/x86_64 Linux/aarch64 Linux/i686 Linux/armv7l Linux/riscv64 Linux/ppc64le Linux/s390x \
+            Darwin/x86_64 Darwin/arm64 \
+            FreeBSD/amd64 FreeBSD/arm64 \
+            MINGW64_NT-10.0/x86_64 MINGW64_NT-10.0/arm64 MINGW32_NT-10.0/i686; do
+            KMOSAIC_DRY_RUN=1 KMOSAIC_VERSION=v3.0.0 \
+              KMOSAIC_OS_OVERRIDE="${pair%/*}" KMOSAIC_ARCH_OVERRIDE="${pair#*/}" \
+              sh site/install.sh >/dev/null
+          done
+
+      - name: Vet and test (race + 386 + objdump v1/v3)
+        run: |
+          go vet ./...
+          GOARCH=386 go vet ./...
+          go test -race -count=1 ./...
+          GOARCH=386 go test -count=1 ./...
+          GOAMD64=v1 go test -v -count=1 -run '^(TestParseFuncDisasm|TestObjdumpConstantTimeKernels)$' ./kem/
+          GOAMD64=v3 go test -v -count=1 -run '^(TestParseFuncDisasm|TestObjdumpConstantTimeKernels)$' ./kem/
+
+  publish:
+    name: Build & Publish Multi-Arch Release Binaries
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+
+      - name: Build static binaries for all supported OS/arch targets
+        env:
+          TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.tag }}
+        run: |
+          set -eu
+          case "$TAG" in
+            v[0-9]*.[0-9]*.[0-9]*)
+              case "$TAG" in
+                *[!A-Za-z0-9._-]*|*..*) echo "error: invalid tag $TAG" >&2; exit 1 ;;
+              esac
+              ;;
+            *) echo "error: invalid tag format $TAG (expected vX.Y.Z)" >&2; exit 1 ;;
+          esac
+          VERSION="${TAG#v}"
+          mkdir -p dist
+          TARGETS="
+            linux/amd64/amd64/
+            linux/arm64/arm64/
+            linux/386/386/
+            linux/arm/armv7/7
+            linux/riscv64/riscv64/
+            linux/ppc64le/ppc64le/
+            linux/s390x/s390x/
+            darwin/amd64/amd64/
+            darwin/arm64/arm64/
+            freebsd/amd64/amd64/
+            freebsd/arm64/arm64/
+            windows/amd64/amd64/
+            windows/arm64/arm64/
+            windows/386/386/
+          "
+          for entry in $TARGETS; do
+            IFS='/' read -r goos goarch pubarch goarm <<EOF
+          $entry
+          EOF
+            bin="k-mosaic-cli"
+            [ "$goos" = "windows" ] && bin="k-mosaic-cli.exe"
+            stage="dist/stage_${goos}_${pubarch}"
+            mkdir -p "$stage"
+            echo "Building ${goos}/${pubarch} (GOARCH=${goarch}${goarm:+ GOARM=$goarm})..."
+            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" GOARM="$goarm" \
+              go build -trimpath -ldflags="-s -w -X main.cliVersion=${VERSION}" \
+              -o "${stage}/${bin}" ./cmd/k-mosaic-cli
+            cp LICENSE README.md "$stage/"
+            if [ "$goos" = "windows" ]; then
+              (cd "$stage" && zip -q "../k-mosaic-cli_${TAG}_${goos}_${pubarch}.zip" "$bin" LICENSE README.md)
+            else
+              tar -C "$stage" -czf "dist/k-mosaic-cli_${TAG}_${goos}_${pubarch}.tar.gz" "$bin" LICENSE README.md
+            fi
+            rm -rf "$stage"
+          done
+          (cd dist && sha256sum k-mosaic-cli_* > SHA256SUMS && sha256sum -c SHA256SUMS)
+          ls -lh dist/
+
+      - name: Upload release artifacts (workflow_dispatch dry-run)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: kmosaic-v3-release-dist
+          path: dist/
+
+      - name: Publish GitHub Release
+        if: ${{ startsWith(github.ref, 'refs/tags/') }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/k-mosaic-cli_* dist/SHA256SUMS --clobber
+          else
+            PRERELEASE_FLAG=""
+            case "$TAG" in
+              *-*) PRERELEASE_FLAG="--prerelease" ;;
+            esac
+            gh release create "$TAG" dist/k-mosaic-cli_* dist/SHA256SUMS \
+              --title "kMOSAIC ${TAG}" \
+              --generate-notes \
+              $PRERELEASE_FLAG
+          fi

@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify (Go 1.24, race, 386, objdump v1/v3, fuzz, 14-target cross-compile)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+
+      - name: Check zero external dependencies
+        run: |
+          if [ -e go.sum ]; then
+            echo "error: go.sum must not exist in a zero-dependency module"
+            exit 1
+          fi
+          if grep -E '^[[:space:]]*(require|replace)([[:space:]]|\()' go.mod; then
+            echo "error: go.mod must have zero require/replace directives"
+            exit 1
+          fi
+          mods=$(go list -m all | wc -l)
+          if [ "$mods" -ne 1 ]; then
+            echo "error: go list -m all returned $mods modules (expected 1)"
+            go list -m all
+            exit 1
+          fi
+
+      - name: Check gofmt
+        run: |
+          unformatted=$(gofmt -s -l .)
+          if [ -n "$unformatted" ]; then
+            echo "Unformatted files:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Validate install.sh and site scripts
+        run: |
+          set -eu
+          sh -n site/install.sh
+          bash -n site/install.sh
+          node --check site/app.js
+          for pair in \
+            Linux/x86_64 Linux/aarch64 Linux/i686 Linux/armv7l Linux/riscv64 Linux/ppc64le Linux/s390x \
+            Darwin/x86_64 Darwin/arm64 \
+            FreeBSD/amd64 FreeBSD/arm64 \
+            MINGW64_NT-10.0/x86_64 MINGW64_NT-10.0/arm64 MINGW32_NT-10.0/i686; do
+            KMOSAIC_DRY_RUN=1 KMOSAIC_VERSION=v3.0.0 \
+              KMOSAIC_OS_OVERRIDE="${pair%/*}" KMOSAIC_ARCH_OVERRIDE="${pair#*/}" \
+              sh site/install.sh >/dev/null
+          done
+
+      - name: Go vet (amd64 & 386)
+        run: |
+          go vet ./...
+          GOARCH=386 go vet ./...
+
+      - name: Test with race detector (ACVP, ISO, PQClean KATs, CLI)
+        run: go test -race -count=1 ./...
+
+      - name: Constant-time objdump audit (GOAMD64=v1 & v3, prod + noinline)
+        run: |
+          GOAMD64=v1 go test -v -count=1 -run '^(TestParseFuncDisasm|TestObjdumpConstantTimeKernels)$' ./kem/
+          GOAMD64=v3 go test -v -count=1 -run '^(TestParseFuncDisasm|TestObjdumpConstantTimeKernels)$' ./kem/
+
+      - name: Test 32-bit (GOARCH=386)
+        run: GOARCH=386 go test -count=1 ./...
+
+      - name: Fuzz smoke tests (combiner, wire, suite, KEM, SIG, CLI contracts)
+        run: |
+          go test -run=^$ -fuzz=FuzzDSKEMDecapsAndEnvelopeOpen -fuzztime=5s ./combiner/
+          go test -run=^$ -fuzz=FuzzTESIGVerify -fuzztime=5s ./combiner/
+          go test -run=^$ -fuzz=FuzzWireContract -fuzztime=5s ./wire/
+          go test -run=^$ -fuzz=FuzzSuitePolicyContract -fuzztime=5s ./suite/
+          go test -run=^$ -fuzz=FuzzKEMRealDecapsAndOpen -fuzztime=5s ./kem/
+          go test -run=^$ -fuzz=FuzzKEMContractInvariants -fuzztime=5s ./kem/
+          go test -run=^$ -fuzz=FuzzSIGRealVerifyAndParse -fuzztime=5s ./sign/
+          go test -run=^$ -fuzz=FuzzSIGContractInvariants -fuzztime=5s ./sign/
+          go test -run=^$ -fuzz=FuzzCLIContract -fuzztime=5s ./cmd/k-mosaic-cli/
+
+      - name: Cross-compile matrix (all 14 release targets + test binaries)
+        run: |
+          set -eu
+          for entry in \
+            linux/amd64/ linux/arm64/ linux/386/ linux/arm/7 linux/riscv64/ linux/ppc64le/ linux/s390x/ \
+            darwin/amd64/ darwin/arm64/ \
+            freebsd/amd64/ freebsd/arm64/ \
+            windows/amd64/ windows/arm64/ windows/386/; do
+            IFS='/' read -r goos goarch goarm <<EOF
+          $entry
+          EOF
+            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" GOARM="$goarm" go build ./...
+            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" GOARM="$goarm" go test -c -o /dev/null ./kem ./sign ./combiner ./wire ./suite ./cmd/k-mosaic-cli
+            echo "OK: ${goos}/${goarch}${goarm:+ (GOARM=${goarm})}"
+          done
+
+      - name: Build and smoke-test CLI (with version ldflag) & example
+        run: |
+          go run ./examples/basic
+          go build -trimpath -ldflags="-s -w -X main.cliVersion=3.0.0-ci" -o k-mosaic-cli ./cmd/k-mosaic-cli
+          ./k-mosaic-cli version | grep -F "3.0.0-ci"
+          ./k-mosaic-cli suites

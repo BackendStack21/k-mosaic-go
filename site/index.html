@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>kMOSAIC v3 — Post-Quantum Entangled Composite Cryptography for Go</title>
+  <meta name="description" content="Pure-Go 1.24+, zero-external-dependency post-quantum composite cryptography library and CLI. Strictly orthogonal 2-way KEM and finalized NIST FIPS signature suites engineered for 2026 cryptanalytic realities.">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://assets.21no.de; font-src 'self' https://assets.21no.de; img-src 'self' data:; base-uri 'none'; form-action 'none';">
+  <meta name="theme-color" content="#04070d">
+  <link rel="canonical" href="https://k-mosaic.21no.de/">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="kMOSAIC v3 — 21no.de">
+  <meta property="og:url" content="https://k-mosaic.21no.de/">
+  <meta property="og:title" content="kMOSAIC v3 — Post-Quantum Entangled Composite Cryptography">
+  <meta property="og:description" content="Pure Go 1.24+, zero external dependencies. 6 strictly orthogonal Category 3 &amp; 5 post-quantum KEM and FIPS signature suites verified against NIST ACVP, ISO, and PQClean KATs.">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="kMOSAIC v3 — Post-Quantum Entangled Composite Cryptography">
+  <meta name="twitter:description" content="Strictly orthogonal post-quantum KEMs (D-SKEM), key-committing envelopes, and 100% finalized FIPS 204+205 entangled signatures in pure Go.">
+
+  <!-- 21no.de Central CDN — Fonts & Signal/Blueprint Design System -->
+  <link rel="stylesheet" href="https://assets.21no.de/fonts/fonts.css">
+  <link rel="stylesheet" href="https://assets.21no.de/css/tokens.css">
+  <link rel="stylesheet" href="https://assets.21no.de/css/base.css">
+  <link rel="stylesheet" href="https://assets.21no.de/css/nav.css">
+  <link rel="stylesheet" href="https://assets.21no.de/css/buttons.css">
+  <link rel="stylesheet" href="https://assets.21no.de/css/cards.css">
+  <link rel="stylesheet" href="https://assets.21no.de/css/hero.css">
+  <link rel="stylesheet" href="https://assets.21no.de/css/footer.css">
+  <!-- kMOSAIC v3 page-specific styles (Space Grotesk everywhere + interactive hero flow & tables) -->
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body id="top">
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <div id="sr-status" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+  <header class="nav">
+    <div class="nav-inner">
+      <a class="nav-logo" href="#top">
+        <img src="favicon.svg" alt="" width="28" height="28">
+        <span>kMOSAIC</span>
+        <span class="brand-badge">v3.0</span>
+      </a>
+      <nav aria-label="Primary navigation" class="nav-links">
+        <a href="#why-v3">2026 Threat Model</a>
+        <a href="#suites">Cipher Suites</a>
+        <a href="#architecture">Architecture</a>
+        <a href="#benchmarks">Benchmarks</a>
+        <a href="#quickstart">Quickstart</a>
+        <a href="#security">Verification</a>
+        <a class="nav-cta" href="https://github.com/BackendStack21/k-mosaic-go" rel="noopener noreferrer">GitHub &nearr;</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="hero kmos-hero">
+      <div class="hero-grid-bg bg-grid bg-grid-fade" aria-hidden="true"></div>
+      <div class="container">
+        <div class="hero-badge">
+          <span class="dot animate-pulse-dot" aria-hidden="true"></span>
+          <span>Wire Format v5 &middot; Pure Go 1.24+ &middot; Zero External Dependencies</span>
+        </div>
+
+        <h1>Orthogonal <span class="accent">post-quantum</span> cryptography in pure Go.</h1>
+        <p class="hero-lead">
+          <strong>kMOSAIC v3</strong> pairs strictly orthogonal post-quantum primitives—structured or plain lattices combined with quasi-cyclic binary codes and stateless SHA-2 hash trees—inside provable dual-hash combiners at a NIST Category 3 &amp; 5 floor.
+        </p>
+
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#quickstart">Get Started</a>
+          <a class="btn btn-secondary" href="https://github.com/BackendStack21/k-mosaic-go/blob/main/docs/RFC_V3.md" rel="noopener noreferrer">Read RFC v3.0 (Wire v5)</a>
+          <a class="btn btn-secondary" href="install.sh">View install.sh</a>
+        </div>
+
+        <div class="hero-install panel" role="region" aria-label="Install kMOSAIC v3 CLI or Go library">
+          <div class="install-head">
+            <div class="install-tabs" role="tablist" aria-label="Installation method">
+              <button type="button" class="install-tab" role="tab" id="install-tab-cli" aria-controls="install-cmd-text" aria-selected="true" tabindex="0" data-install-mode="cli">CLI Binary (Auto OS/Arch)</button>
+              <button type="button" class="install-tab" role="tab" id="install-tab-go" aria-controls="install-cmd-text" aria-selected="false" tabindex="-1" data-install-mode="go">Go 1.24+ Library</button>
+            </div>
+            <span class="install-meta" id="install-meta">Linux &middot; macOS &middot; FreeBSD &middot; Windows (14 targets, SHA-256 verified)</span>
+          </div>
+          <div class="install-body">
+            <code class="install-cmd" id="install-cmd-text" role="tabpanel" aria-labelledby="install-tab-cli" tabindex="0">curl -fsSL https://k-mosaic.21no.de/install.sh | sh</code>
+            <button type="button" class="copy-mini" id="copy-install-cmd" aria-label="Copy install command">Copy</button>
+          </div>
+        </div>
+
+        <!-- Interactive Animated Hero Flow Stage -->
+        <div class="flow-stage panel panel-glow" role="region" aria-label="Interactive cryptographic flow animation">
+          <div class="flow-stage-head">
+            <div class="flow-mode-tabs" role="tablist" aria-label="Select cryptographic flow">
+              <button type="button" class="flow-mode-btn" role="tab" id="flow-tab-kem" aria-controls="flow-canvas" aria-selected="true" tabindex="0" data-flow-mode="kem">
+                KEM &amp; Envelope (D-SKEM)
+              </button>
+              <button type="button" class="flow-mode-btn" role="tab" id="flow-tab-sig" aria-controls="flow-canvas" aria-selected="false" tabindex="-1" data-flow-mode="sig">
+                Streaming Signature (TE-SIG)
+              </button>
+            </div>
+            <div class="flow-controls">
+              <span class="flow-step-counter" id="flow-step-counter">Step 1 / 4</span>
+              <button type="button" class="flow-ctrl-btn" id="flow-toggle-play" aria-pressed="false" aria-label="Pause flow animation">Pause</button>
+            </div>
+          </div>
+
+          <div class="flow-canvas" id="flow-canvas" role="tabpanel" aria-labelledby="flow-tab-kem">
+            <!-- D-SKEM Animated SVG -->
+            <svg class="flow-svg" id="flow-svg-kem" viewBox="0 0 920 278" role="img" aria-label="Animated D-SKEM and KMOS3-Envelope cryptographic flow">
+              <defs>
+                <linearGradient id="kmos-grad-cyan" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="#22d3ee"/>
+                  <stop offset="100%" stop-color="#818cf8"/>
+                </linearGradient>
+                <filter id="kmos-glow" x="-25%" y="-25%" width="150%" height="150%">
+                  <feGaussianBlur stdDeviation="4" result="blur"/>
+                  <feMerge>
+                    <feMergeNode in="blur"/>
+                    <feMergeNode in="SourceGraphic"/>
+                  </feMerge>
+                </filter>
+                <marker id="flow-arrow-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#22d3ee"/>
+                </marker>
+                <marker id="flow-arrow-indigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#818cf8"/>
+                </marker>
+                <marker id="flow-arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#4ade80"/>
+                </marker>
+              </defs>
+
+              <!-- Base paths -->
+              <path id="kem-path-1a" class="flow-wire" d="M 206 132 C 234 132, 236 74, 266 74"/>
+              <path id="kem-path-1b" class="flow-wire" d="M 206 132 C 234 132, 236 190, 266 190"/>
+              <path id="kem-path-2a" class="flow-wire" d="M 454 74 C 484 74, 486 132, 516 132"/>
+              <path id="kem-path-2b" class="flow-wire" d="M 454 190 C 484 190, 486 132, 516 132"/>
+              <path id="kem-path-3"  class="flow-wire" d="M 692 132 L 732 132"/>
+
+              <!-- Active animated signal overlay paths -->
+              <path class="flow-signal flow-sig-s1" d="M 206 132 C 234 132, 236 74, 266 74" marker-end="url(#flow-arrow-cyan)"/>
+              <path class="flow-signal flow-sig-s1 flow-signal-indigo" d="M 206 132 C 234 132, 236 190, 266 190" marker-end="url(#flow-arrow-indigo)"/>
+              <path class="flow-signal flow-sig-s2" d="M 454 74 C 484 74, 486 132, 516 132" marker-end="url(#flow-arrow-cyan)"/>
+              <path class="flow-signal flow-sig-s2 flow-signal-indigo" d="M 454 190 C 484 190, 486 132, 516 132" marker-end="url(#flow-arrow-indigo)"/>
+              <path class="flow-signal flow-sig-s3 flow-signal-green" d="M 692 132 L 732 132" marker-end="url(#flow-arrow-green)"/>
+
+              <!-- Moving packet pulses (SVG SMIL / CSS-respecting) -->
+              <circle class="flow-packet pkt-s1" r="4.5" fill="#22d3ee" filter="url(#kmos-glow)">
+                <animateMotion dur="2.2s" repeatCount="indefinite" path="M 206 132 C 234 132, 236 74, 266 74"/>
+              </circle>
+              <circle class="flow-packet pkt-s1" r="4.5" fill="#818cf8" filter="url(#kmos-glow)">
+                <animateMotion dur="2.2s" repeatCount="indefinite" path="M 206 132 C 234 132, 236 190, 266 190"/>
+              </circle>
+              <circle class="flow-packet pkt-s2" r="4.5" fill="#22d3ee" filter="url(#kmos-glow)">
+                <animateMotion dur="2.2s" repeatCount="indefinite" path="M 454 74 C 484 74, 486 132, 516 132"/>
+              </circle>
+              <circle class="flow-packet pkt-s2" r="4.5" fill="#818cf8" filter="url(#kmos-glow)">
+                <animateMotion dur="2.2s" repeatCount="indefinite" path="M 454 190 C 484 190, 486 132, 516 132"/>
+              </circle>
+              <circle class="flow-packet pkt-s3" r="4.5" fill="#4ade80" filter="url(#kmos-glow)">
+                <animateMotion dur="2.0s" repeatCount="indefinite" path="M 692 132 L 732 132"/>
+              </circle>
+
+              <!-- Step 1: Wire v5 Canonical Gate -->
+              <g class="flow-node" data-step="0">
+                <rect x="20" y="76" width="186" height="112" rx="8" class="node-box"/>
+                <text x="36" y="102" class="node-kicker">01 &middot; WIRE v5 GATE</text>
+                <text x="36" y="126" class="node-title">Canonical Check</text>
+                <text x="36" y="148" class="node-sub">Header 16 B &middot; SuitePolicy</text>
+                <text x="36" y="168" class="node-sub">Zero HQC pad &middot; &lt; 3329</text>
+              </g>
+
+              <!-- Step 2: Parallel Orthogonal Legs -->
+              <g class="flow-node" data-step="1">
+                <rect x="266" y="24" width="188" height="98" rx="8" class="node-box node-box-cyan"/>
+                <text x="282" y="48" class="node-kicker">02A &middot; LATTICE LEG</text>
+                <text x="282" y="72" class="node-title">ML-KEM / FrodoKEM</text>
+                <text x="282" y="94" class="node-sub">FIPS 203 (k=4) / ISO LWE</text>
+                <text x="282" y="111" class="node-pill-txt">outputs ss&#8321; (32 B)</text>
+
+                <rect x="266" y="142" width="188" height="98" rx="8" class="node-box node-box-indigo"/>
+                <text x="282" y="166" class="node-kicker node-kicker-indigo">02B &middot; CODE LEG</text>
+                <text x="282" y="190" class="node-title">HQC-192 / HQC-256</text>
+                <text x="282" y="212" class="node-sub">Quasi-Cyclic Binary Code</text>
+                <text x="282" y="229" class="node-pill-txt node-pill-indigo">outputs ss&#8322; (64 B)</text>
+              </g>
+
+              <!-- Step 3: D-SKEM Split-Key DualPRF -->
+              <g class="flow-node" data-step="2">
+                <rect x="516" y="72" width="176" height="120" rx="8" class="node-box node-box-accent"/>
+                <text x="532" y="98" class="node-kicker">03 &middot; D-SKEM</text>
+                <text x="532" y="122" class="node-title">Dual-Hash PRF</text>
+                <text x="532" y="144" class="node-sub">HMAC-SHA-512 &oplus; SHAKE</text>
+                <text x="532" y="164" class="node-sub">binds hdr, pkHash, ctHash</text>
+                <text x="532" y="182" class="node-pill-txt">K&#8326;&#8324; (64 B)</text>
+              </g>
+
+              <!-- Step 4: KMOS3-Envelope CMT-4 -->
+              <g class="flow-node" data-step="3">
+                <rect x="732" y="72" width="168" height="120" rx="8" class="node-box node-box-green"/>
+                <text x="748" y="98" class="node-kicker node-kicker-green">04 &middot; ENVELOPE</text>
+                <text x="748" y="122" class="node-title">AES-GCM + CTX</text>
+                <text x="748" y="144" class="node-sub">CMT-4 Key Commitment</text>
+                <text x="748" y="164" class="node-sub">T* 48 B (L3) / 64 B (L5)</text>
+                <text x="748" y="182" class="node-pill-txt node-pill-green">Unconditional Open</text>
+              </g>
+
+              <!-- Edge labels -->
+              <text x="234" y="66" class="edge-label" text-anchor="middle">pk&#8321;/ct&#8321;</text>
+              <text x="234" y="208" class="edge-label" text-anchor="middle">pk&#8322;/ct&#8322;</text>
+              <text x="486" y="66" class="edge-label" text-anchor="middle">ss&#8321;</text>
+              <text x="486" y="208" class="edge-label" text-anchor="middle">ss&#8322;</text>
+              <text x="712" y="122" class="edge-label" text-anchor="middle">K&#8326;&#8324;</text>
+            </svg>
+
+            <!-- TE-SIG Animated SVG -->
+            <svg class="flow-svg" id="flow-svg-sig" viewBox="0 0 920 278" role="img" aria-label="Animated TE-SIG chained signature flow" hidden>
+              <defs>
+                <filter id="kmos-glow-sig" x="-25%" y="-25%" width="150%" height="150%">
+                  <feGaussianBlur stdDeviation="4" result="blur"/>
+                  <feMerge>
+                    <feMergeNode in="blur"/>
+                    <feMergeNode in="SourceGraphic"/>
+                  </feMerge>
+                </filter>
+                <marker id="sig-arrow-cyan" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#22d3ee"/>
+                </marker>
+                <marker id="sig-arrow-indigo" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#818cf8"/>
+                </marker>
+                <marker id="sig-arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                  <path d="M 0 1 L 10 5 L 0 9 z" fill="#4ade80"/>
+                </marker>
+              </defs>
+
+              <!-- Base paths -->
+              <path class="flow-wire" d="M 206 126 L 254 126"/>
+              <path class="flow-wire" d="M 442 126 L 490 126"/>
+              <path class="flow-wire" d="M 684 126 L 732 126"/>
+              <!-- Fault-gate feedback arc -->
+              <path class="flow-wire flow-wire-dashed" d="M 816 186 C 816 244, 348 244, 348 186"/>
+
+              <!-- Active animated signal overlay paths -->
+              <path class="flow-signal flow-sig-s1" d="M 206 126 L 254 126" marker-end="url(#sig-arrow-cyan)"/>
+              <path class="flow-signal flow-sig-s2 flow-signal-indigo" d="M 442 126 L 490 126" marker-end="url(#sig-arrow-indigo)"/>
+              <path class="flow-signal flow-sig-s3 flow-signal-green" d="M 684 126 L 732 126" marker-end="url(#sig-arrow-green)"/>
+              <path class="flow-signal flow-sig-s3 flow-signal-green" d="M 816 186 C 816 244, 348 244, 348 186" marker-end="url(#sig-arrow-green)"/>
+
+              <!-- Moving packet pulses -->
+              <circle class="flow-packet pkt-s1" r="4.5" fill="#22d3ee" filter="url(#kmos-glow-sig)">
+                <animateMotion dur="2.0s" repeatCount="indefinite" path="M 206 126 L 254 126"/>
+              </circle>
+              <circle class="flow-packet pkt-s2" r="4.5" fill="#818cf8" filter="url(#kmos-glow-sig)">
+                <animateMotion dur="2.0s" repeatCount="indefinite" path="M 442 126 L 490 126"/>
+              </circle>
+              <circle class="flow-packet pkt-s3" r="4.5" fill="#4ade80" filter="url(#kmos-glow-sig)">
+                <animateMotion dur="2.0s" repeatCount="indefinite" path="M 684 126 L 732 126"/>
+              </circle>
+              <circle class="flow-packet pkt-s3" r="4.5" fill="#4ade80" filter="url(#kmos-glow-sig)">
+                <animateMotion dur="2.8s" repeatCount="indefinite" path="M 816 186 C 816 244, 348 244, 348 186"/>
+              </circle>
+
+              <!-- Step 1: Streaming DualHash + BUFF -->
+              <g class="flow-node" data-step="0">
+                <rect x="20" y="66" width="186" height="120" rx="8" class="node-box"/>
+                <text x="36" y="92" class="node-kicker">01 &middot; STREAMING HASH</text>
+                <text x="36" y="116" class="node-title">DualHash &mu;&#8320; + BUFF</text>
+                <text x="36" y="138" class="node-sub">SHA-512 || SHA3-512</text>
+                <text x="36" y="158" class="node-sub">salt[48|64] || ctx || stream</text>
+                <text x="36" y="176" class="node-pill-txt">128 B BUFF Tag</text>
+              </g>
+
+              <!-- Step 2: Leg 1 ML-DSA -->
+              <g class="flow-node" data-step="1">
+                <rect x="254" y="66" width="188" height="120" rx="8" class="node-box node-box-cyan"/>
+                <text x="270" y="92" class="node-kicker">02 &middot; FIPS 204 (SHAKE)</text>
+                <text x="270" y="116" class="node-title">Leg 1: ML-DSA-65/87</text>
+                <text x="270" y="138" class="node-sub">Hedged Lattice Signature</text>
+                <text x="270" y="158" class="node-sub">Signs &mu;&#8320; with rnd&#8321;</text>
+                <text x="270" y="176" class="node-pill-txt">outputs &sigma;&#8321;</text>
+              </g>
+
+              <!-- Step 3: Leg 2 SLH-DSA-SHA2 -->
+              <g class="flow-node" data-step="2">
+                <rect x="490" y="66" width="194" height="120" rx="8" class="node-box node-box-indigo"/>
+                <text x="506" y="92" class="node-kicker node-kicker-indigo">03 &middot; FIPS 205 (SHA-2)</text>
+                <text x="506" y="116" class="node-title">Leg 2: SLH-DSA-SHA2</text>
+                <text x="506" y="138" class="node-sub">&mu;&#8321; = chain(&mu;&#8320;, H(&sigma;&#8321;))</text>
+                <text x="506" y="158" class="node-sub">Parallel SHA-2 Trees (3.87&times;)</text>
+                <text x="506" y="176" class="node-pill-txt node-pill-indigo">entangles &sigma;&#8321; &rarr; &sigma;&#8322;</text>
+              </g>
+
+              <!-- Step 4: Verify-After-Sign Fault Gate -->
+              <g class="flow-node" data-step="3">
+                <rect x="732" y="66" width="168" height="120" rx="8" class="node-box node-box-green"/>
+                <text x="748" y="92" class="node-kicker node-kicker-green">04 &middot; FAULT GATE</text>
+                <text x="748" y="116" class="node-title">Verify-After-Sign</text>
+                <text x="748" y="138" class="node-sub">Blocks 1-fault DFA &amp;</text>
+                <text x="748" y="158" class="node-sub">Grafting Trees attacks</text>
+                <text x="748" y="176" class="node-pill-txt node-pill-green">Release Wire v5 &Sigma;</text>
+              </g>
+
+              <!-- Edge labels -->
+              <text x="230" y="114" class="edge-label" text-anchor="middle">&mu;&#8320;</text>
+              <text x="466" y="114" class="edge-label" text-anchor="middle">&mu;&#8321;</text>
+              <text x="708" y="114" class="edge-label" text-anchor="middle">&Sigma;</text>
+              <text x="582" y="256" class="edge-label edge-label-green" text-anchor="middle">Mandatory Verify-After-Sign &middot; Wipes &Sigma; and returns ErrFaultDetected on any mismatch</text>
+            </svg>
+          </div>
+
+          <!-- Interactive step scrubber & live narration -->
+          <div class="flow-footer">
+            <div class="flow-steps-bar" role="group" aria-label="Jump to flow step">
+              <button type="button" class="flow-step-pill" data-flow-step="0" aria-pressed="true">1. Gate</button>
+              <button type="button" class="flow-step-pill" data-flow-step="1" aria-pressed="false">2. Orthogonal Legs</button>
+              <button type="button" class="flow-step-pill" data-flow-step="2" aria-pressed="false">3. Dual-Hash Combiner</button>
+              <button type="button" class="flow-step-pill" data-flow-step="3" aria-pressed="false">4. Commit / Verify</button>
+            </div>
+            <p class="flow-caption" id="flow-caption">
+              Wire Format v5 validates magic bytes, SuiteID against suite.Policy, exact length, and zero HQC padding bits before touching any secret key.
+            </p>
+          </div>
+        </div>
+
+        <div class="hero-stats" role="group" aria-label="Key project specifications">
+          <div class="stat">
+            <span class="num">6</span>
+            <span>Orthogonal L3 &amp; L5 Suites</span>
+          </div>
+          <div class="stat">
+            <span class="num">175</span>
+            <span>NIST ACVP + ISO &amp; PQClean KATs</span>
+          </div>
+          <div class="stat">
+            <span class="num">53</span>
+            <span>Objdump v1/v3 Symbol Checks</span>
+          </div>
+          <div class="stat">
+            <span class="num">208 B</span>
+            <span>Seed-Based Wire v5 Secret Key</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="why-v3">
+      <div class="container">
+        <p class="section-label">Threat Model &amp; Rationale</p>
+        <h2>Engineered for 2026 cryptanalytic realities.</h2>
+        <p class="lead">
+          Recent formal-math and cryptanalysis publications demonstrated why bespoke algebraic traps and single-family lattice monocultures fail defense-in-depth requirements. kMOSAIC v3 replaces bespoke constructions with standardized, mathematically orthogonal pairs.
+        </p>
+
+        <div class="projects-grid">
+          <article class="project-card">
+            <div class="cat">July 2026 &middot; Algebraic Structure &middot; HAWK Galois-Involution</div>
+            <h3>Bespoke algebraic traps collapse abruptly</h3>
+            <p class="desc">
+              Non-standard structured trapdoors and ad-hoc hard problems carry correlated failure modes that can fall to structural automorphisms long before generic lattice reduction improves.
+            </p>
+            <div class="finding-response">
+              <strong>v3 Response:</strong> Zero bespoke hard problems. Every primitive is a finalized NIST standard (FIPS 203, 204, 205), ISO/IEC 18033-2:2006/Amd 2:2026 (FrodoKEM-1344-AES), or pinned NIST-selected HQC.
+            </div>
+          </article>
+
+          <article class="project-card">
+            <div class="cat">Nov 2026 &middot; Lattice Reduction &middot; Cyclotomic Module-LWE</div>
+            <h3>Structured cyclotomic rings need orthogonal hedges</h3>
+            <p class="desc">
+              Quantum attacks targeting cyclotomic ring geometry motivate higher module rank (<code>k=4</code>) and pairing structured lattices with non-lattice hard problems—or removing cyclotomic rings entirely for archival secrets.
+            </p>
+            <div class="finding-response">
+              <strong>v3 Response:</strong> Default <code>ML-KEM-1024</code> (k=4) paired with quasi-cyclic code <code>HQC-256</code>, plus <code>KMOS3-KEM-L5-NOSTRUCT</code> (plain LWE + HQC-256) with zero cyclotomic structure.
+            </div>
+          </article>
+
+          <article class="project-card">
+            <div class="cat">Combiner Security &middot; QROM &amp; Side-Channels</div>
+            <h3>Naive cascades create plaintext-checking oracles</h3>
+            <p class="desc">
+              Cloaking non-byte-aligned ciphertexts (like HQC's unused padding bits) introduces single-query distinguishing oracles (87.5%&ndash;96.875%) and breaks standard-model Split-Key PRF proofs.
+            </p>
+            <div class="finding-response">
+              <strong>v3 Response:</strong> Parallel canonical ciphertexts with pre-decapsulation padding checks combined via Dual-Hash Split-Key PRF (<code>D-SKEM</code>) and Chan&ndash;Rogaway <code>CTX</code> envelopes.
+            </div>
+          </article>
+
+          <article class="project-card">
+            <div class="cat">Signatures &amp; Agility &middot; Hash Diversity + Fault Defense</div>
+            <h3>Eliminate hash monoculture and single-fault key recovery</h3>
+            <p class="desc">
+              Pairing SHAKE-only signatures leaves Keccak as a single point of failure, while single physical or transient faults can compromise stateless hash trees (Grafting Trees) or ML-DSA nonces.
+            </p>
+            <div class="finding-response">
+              <strong>v3 Response:</strong> 100% finalized FIPS suites chaining <code>ML-DSA</code> (SHAKE) into <code>SLH-DSA-SHA2</code> (SHA-2), 128 B DualHash BUFF tags, mandatory Verify-After-Sign, and runtime <code>suite.Policy</code>.
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="suites">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <p class="section-label">Cipher Suite Registry</p>
+            <h2>Six orthogonal suites, Category 3 &amp; 5 floor.</h2>
+            <p class="lead">
+              Every serialized object carries a 16-bit big-endian <code>SuiteID</code> validated against <code>suite.Policy</code> before cryptographic code executes. Select any suite name to expand its Wire Format v5 layout.
+            </p>
+          </div>
+          <div class="filter-bar" role="group" aria-label="Filter cipher suites">
+            <button type="button" class="filter-btn" data-suite-filter="all" aria-pressed="true">All 6 Suites</button>
+            <button type="button" class="filter-btn" data-suite-filter="kem" aria-pressed="false">KEM (D-SKEM)</button>
+            <button type="button" class="filter-btn" data-suite-filter="sig" aria-pressed="false">Signatures (TE-SIG)</button>
+            <button type="button" class="filter-btn" data-suite-filter="finalized" aria-pressed="false">Finalized FIPS</button>
+            <button type="button" class="filter-btn" data-suite-filter="nostruct" aria-pressed="false">No Cyclotomic Rings</button>
+          </div>
+        </div>
+
+        <div class="table-wrap panel" tabindex="0" role="region" aria-label="Cipher suite specification table">
+          <table class="spec-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Suite Name</th>
+                <th>Cat</th>
+                <th>Status</th>
+                <th>Orthogonal Legs</th>
+                <th class="num">Public Key</th>
+                <th class="num">CT / Sig</th>
+                <th class="num">Enc/Sign &middot; Dec/Ver (4c)</th>
+              </tr>
+            </thead>
+            <tbody id="suite-table-body"></tbody>
+          </table>
+        </div>
+        <p class="table-hint">
+          Suite IDs <code>0x0111&ndash;0x0113</code> are reserved for finalized NIST FIPS 207 HQC. All secret keys serialize to <code>208 B</code>. While D-SKEM combiners and all Signature suites decouple hash families, both internal KEM legs currently use <code>SHAKE256</code> per their specifications.
+        </p>
+      </div>
+    </section>
+
+    <section class="section" id="architecture">
+      <div class="container">
+        <p class="section-label">Protocol Architecture</p>
+        <h2>Provable combiners and self-describing framing.</h2>
+        <p class="lead">
+          Every combiner binds the complete 16-byte Wire v5 header and 128-byte <code>DualHash(pk)</code> using independent Merkle&ndash;Damg&aring;rd (<code>SHA-512</code>) and Keccak sponge (<code>SHA3-512 / SHAKE256</code>) primitives.
+        </p>
+
+        <div class="projects-grid arch-grid">
+          <div class="card">
+            <h3>D-SKEM &amp; KMOS3-Envelope (CMT-4)</h3>
+            <p>Parallel canonical ciphertexts feed a Split-Key Dual-PRF, deriving AES-256-GCM keys plus a Chan&ndash;Rogaway Dual-Hash CTX key-commitment tag.</p>
+            <div class="formula-box">
+              <code>ctx = "kmosaic-v3-kem-ss\x00" || hdrCT || pkHash || DualHash(ct)</code>
+              <code>K64 = DualPRF64(ss1, "kmosaic-v3-prf\x00", 0x01 || ctx) &oplus; DualPRF64(ss2, "kmosaic-v3-prf\x00", 0x02 || ctx)</code>
+              <code>T*  = Trunc(DualPRF64(aeadKey, "kmosaic-v3-ctx\x00", envHdr, nonce, T_gcm, DualHash(AAD)))</code>
+            </div>
+            <ul class="arch-bullets">
+              <li>Canonical PK/CT checks execute before touching secret key material.</li>
+              <li>Single-threaded constant-time decapsulation avoids scheduler jitter.</li>
+              <li>Unconditional <code>gcm.Open</code> + <code>CTX</code> verification on every envelope open.</li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <h3>TE-SIG (BUFF-Complete Chained Signatures)</h3>
+            <p>Single-pass streaming hashes message with salt into a 128 B Dual-Hash BUFF tag, then chains ML-DSA into SLH-DSA-SHA2 with mandatory Verify-After-Sign.</p>
+            <div class="formula-box">
+              <code>mu0 = DualHash("kmosaic-v3-sig-m0\x00" || hdrSig || pkHash || salt || |ctx| || ctx || msg)</code>
+              <code>mu1 = DualHash("kmosaic-v3-sig-chain\x00" || hdrSig || pkHash || mu0 || DualHash(sig1))</code>
+              <code>&Sigma;   = hdrSig || salt[48|64] || DualHash(buff || mu0)[128] || ML-DSA(mu0) || SLH-DSA(mu1)</code>
+            </div>
+            <ul class="arch-bullets">
+              <li>100% finalized NIST FIPS 204 (SHAKE) + FIPS 205 (SHA-2) hash diversity.</li>
+              <li>Cheap-first verification checks BUFF tag &rarr; ML-DSA &rarr; SLH-DSA-SHA2.</li>
+              <li>Read lock released during <code>io.Reader</code> streaming in <code>SignStream</code> / <code>VerifyStreamErr</code>.</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="wire-header-panel panel">
+          <h3>Wire Format v5 &mdash; 16-Byte Self-Describing Header</h3>
+          <p>Every public key, 208-byte secret key, ciphertext, envelope, and signature begins with this exact header. Non-zero <code>Flags</code> or <code>Reserved</code> bytes and length mismatches are rejected before allocating payload memory.</p>
+          <div class="wire-bar-scroll">
+            <div class="wire-bar" role="list" aria-label="Wire Format v5 16-byte header fields">
+              <div class="wire-cell" role="listitem">
+                <span>Magic "kMOS"</span>
+                <span>bytes 0..3</span>
+              </div>
+              <div class="wire-cell" role="listitem">
+                <span>0x05</span>
+                <span>byte 4</span>
+              </div>
+              <div class="wire-cell" role="listitem">
+                <span>ObjType</span>
+                <span>byte 5 (1..7)</span>
+              </div>
+              <div class="wire-cell" role="listitem">
+                <span>SuiteID</span>
+                <span>bytes 6..7 BE</span>
+              </div>
+              <div class="wire-cell" role="listitem">
+                <span>Flags = 0</span>
+                <span>bytes 8..9</span>
+              </div>
+              <div class="wire-cell" role="listitem">
+                <span>Reserved = 0x000000000000</span>
+                <span>bytes 10..15</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="benchmarks">
+      <div class="container">
+        <div class="section-head">
+          <div>
+            <p class="section-label">Measured Performance</p>
+            <h2>Real pure-Go benchmarks across all six suites.</h2>
+            <p class="lead">
+              Measured on Linux x86_64 (Intel Xeon @ 2.00 GHz, Go 1.24.3, zero external dependencies). Signature timings include mandatory Verify-After-Sign fault verification.
+            </p>
+          </div>
+          <div class="bench-toggle" role="group" aria-label="Select benchmark CPU count">
+            <button type="button" data-bench-cores="c4" aria-pressed="true">4-Core (-cpu=4)</button>
+            <button type="button" data-bench-cores="c1" aria-pressed="false">1-Core (-cpu=1)</button>
+          </div>
+        </div>
+
+        <div class="projects-grid">
+          <div class="card bench-card">
+            <h3>KEM Suites (D-SKEM)</h3>
+            <p class="bench-subtitle">BearSSL-style <code>bmul32</code> Karatsuba HQC + AES-NI row-streamed FrodoKEM + Go stdlib ML-KEM</p>
+            <div id="bench-kem-bars"></div>
+          </div>
+          <div class="card bench-card">
+            <h3>Signature Suites (TE-SIG, 100% Finalized FIPS)</h3>
+            <p class="bench-subtitle">Bounded parallel SLH-DSA-SHA2 delivers 3.16&times;&ndash;3.87&times; signing speedup on 4 cores</p>
+            <div id="bench-sig-bars"></div>
+          </div>
+        </div>
+
+        <p class="bench-footnote">
+          Full 1-core and 4-core tables including <code>Seal1KB</code> / <code>Open1KB</code> and allocation counts are published in
+          <a href="https://github.com/BackendStack21/k-mosaic-go/blob/main/BenchmarkReport.md" rel="noopener noreferrer">BenchmarkReport.md</a>.
+        </p>
+      </div>
+    </section>
+
+    <section class="section" id="quickstart">
+      <div class="container">
+        <p class="section-label">Developer Ergonomics</p>
+        <h2>Drop-in Go API and hardened CLI.</h2>
+        <p class="lead">
+          Zero external dependencies, explicit <code>Close()</code> secret-key lifecycle management, streaming signature I/O, and atomic <code>0600</code> CLI key handling.
+        </p>
+
+        <div class="code-shell panel">
+          <div class="code-toolbar">
+            <div class="code-tabs" role="tablist" aria-label="Quickstart examples">
+              <button type="button" class="code-tab" role="tab" id="tab-go-kem" aria-controls="panel-go-kem" data-code-tab="go-kem" aria-selected="true" tabindex="0">Go: KEM &amp; Envelope</button>
+              <button type="button" class="code-tab" role="tab" id="tab-go-sig" aria-controls="panel-go-sig" data-code-tab="go-sig" aria-selected="false" tabindex="-1">Go: Streaming FIPS Sig</button>
+              <button type="button" class="code-tab" role="tab" id="tab-cli" aria-controls="panel-cli" data-code-tab="cli" aria-selected="false" tabindex="-1">CLI Workflow</button>
+              <button type="button" class="code-tab" role="tab" id="tab-policy" aria-controls="panel-policy" data-code-tab="policy" aria-selected="false" tabindex="-1">Agility Policy</button>
+            </div>
+            <button type="button" class="copy-code-btn" id="copy-active-code">Copy snippet</button>
+          </div>
+
+          <pre class="code-panel" role="tabpanel" id="panel-go-kem" aria-labelledby="tab-go-kem" tabindex="0" data-code-panel="go-kem"><code>package main
+
+import (
+	"fmt"
+	"log"
+
+	"github.com/BackendStack21/k-mosaic-go/v3/kem"
+	"github.com/BackendStack21/k-mosaic-go/v3/suite"
+)
+
+func main() {
+	// Default Category 5 orthogonal KEM: ML-KEM-1024 (k=4) + HQC-256
+	ek, dk, err := kem.GenerateKey(suite.KEM_L5_STD)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer dk.Close() // wipes expanded secret material
+
+	// Key-committing KMOS3-Envelope (D-SKEM + AES-256-GCM + Dual-Hash CTX)
+	env, err := kem.Seal(ek, []byte("confidential payload"), []byte("tenant-aad-v3"))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	plaintext, err := kem.Open(dk, env, []byte("tenant-aad-v3"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("Decrypted %d bytes: %q\n", len(plaintext), plaintext)
+}</code></pre>
+
+          <pre class="code-panel" role="tabpanel" id="panel-go-sig" aria-labelledby="tab-go-sig" tabindex="0" data-code-panel="go-sig" hidden><code>package main
+
+import (
+	"fmt"
+	"io"
+	"log"
+	"os"
+
+	"github.com/BackendStack21/k-mosaic-go/v3/sign"
+	"github.com/BackendStack21/k-mosaic-go/v3/suite"
+)
+
+func main() {
+	// 100% finalized NIST FIPS 204 + 205 (ML-DSA-87 -&gt; SLH-DSA-SHA2-256f)
+	policy := suite.Policy{MinCategory: 5, FinalizedOnly: true}
+	vk, sk, err := sign.GenerateKeyWithPolicy(suite.SIG_L5_FIPS, policy)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer sk.Close()
+
+	f, err := os.Open("release.tar.gz")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer f.Close()
+
+	// Single-pass streaming sign with mandatory Verify-After-Sign fault gate
+	sig, err := sign.SignStream(sk, f, []byte("release-artifact-2026"))
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		log.Fatal(err)
+	}
+	ok, err := sign.VerifyStreamErr(vk, f, []byte("release-artifact-2026"), sig)
+	if err != nil || !ok {
+		log.Fatalf("verification failed: ok=%v err=%v", ok, err)
+	}
+	fmt.Printf("Verified %s signature (%d B)\n", vk.Info().Name, len(sig))
+}</code></pre>
+
+          <pre class="code-panel" role="tabpanel" id="panel-cli" aria-labelledby="tab-cli" tabindex="0" data-code-panel="cli" hidden><code># Build zero-dependency CLI binary
+go build -o k-mosaic-cli ./cmd/k-mosaic-cli
+
+# Inspect all 6 registered suites and wire sizes
+./k-mosaic-cli suites
+
+# Generate Category 5 KEM keys (atomic 0600 secret key, no TOCTOU overwrite)
+./k-mosaic-cli keygen -type kem -suite KMOS3-KEM-L5-STD -pk kem.pk -sk kem.sk
+
+# Encrypt and authenticate a file with AES-256-GCM + Dual-Hash CTX
+./k-mosaic-cli seal -pk kem.pk -in backup.tar -out backup.kmos -aad "vault-2026"
+./k-mosaic-cli open -sk kem.sk -in backup.kmos -out restored.tar -aad "vault-2026"
+
+# Sign and verify a release archive with 100% finalized FIPS suites
+./k-mosaic-cli keygen -type sig -suite KMOS3-SIG-L3-SMALL -finalized-only -pk sig.pk -sk sig.sk
+./k-mosaic-cli sign -sk sig.sk -in backup.tar -out backup.sig -ctx "release-v3"
+./k-mosaic-cli verify -pk sig.pk -in backup.tar -sig backup.sig -ctx "release-v3"
+
+# Validate Wire v5 header, suite family, and exact size without loading secrets
+./k-mosaic-cli inspect backup.kmos</code></pre>
+
+          <pre class="code-panel" role="tabpanel" id="panel-policy" aria-labelledby="tab-policy" tabindex="0" data-code-panel="policy" hidden><code>// Enforce cryptographic agility across keygen, parsing, and loading:
+//   - Category 3+ floor with finalized-only requirement
+//   - Explicitly deny a specific SuiteID during rapid incident response
+policy := suite.Policy{
+	MinCategory:   3,
+	FinalizedOnly: true,
+	Deny: map[suite.SuiteID]bool{
+		suite.SIG_L3_FIPS: true,
+	},
+}
+
+// Rejected BEFORE any cryptographic parser or secret key operation executes
+vk, err := sign.ParseVerifyKeyWithPolicy(untrustedPKBytes, policy)
+if err != nil {
+	// returns wrapped kmosaic.ErrDeprecatedSuite on policy violation
+	return err
+}</code></pre>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="security">
+      <div class="container">
+        <p class="section-label">Audits, KATs &amp; Honest Boundaries</p>
+        <h2>Verified bit-for-bit, down to x86_64 machine code.</h2>
+        <p class="lead">
+          Every engine is verified against official standards test vectors, automated <code>go tool objdump</code> disassembly gates (production + non-inlined builds under <code>GOAMD64=v1</code> &amp; <code>v3</code>), interleaved Dudect Welch&rsquo;s t-tests, and multi-gate adversarial security reviews.
+        </p>
+
+        <div class="verify-grid">
+          <div>
+            <div class="table-wrap panel" tabindex="0" role="region" aria-label="Standards test vector verification table">
+              <table class="spec-table">
+                <thead>
+                  <tr>
+                    <th>Engine</th>
+                    <th>Standard / Pin</th>
+                    <th>Verification Suite</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="mono">internal/mlkemwrap</td>
+                    <td>NIST FIPS 203</td>
+                    <td>20/20 NIST ACVP KeyGen + &sect;7.2 <code>&lt; 3329</code> canonical checks</td>
+                  </tr>
+                  <tr>
+                    <td class="mono">internal/mldsa</td>
+                    <td>NIST FIPS 204</td>
+                    <td>92/92 NIST ACVP KeyGen, SigGen, SigVer (pure &amp; externalMu)</td>
+                  </tr>
+                  <tr>
+                    <td class="mono">internal/slhdsa</td>
+                    <td>NIST FIPS 205 &sect;11.2.2</td>
+                    <td>63/63 NIST ACVP SHA2-192f/256f/192s + <code>WipeHash</code> scrubbing</td>
+                  </tr>
+                  <tr>
+                    <td class="mono">internal/frodokem</td>
+                    <td>ISO/IEC 18033-2 Amd 2:2026</td>
+                    <td>Bit-exact ISO FrodoKEM-1344-AES KAT SHA-256 + CDT bounds</td>
+                  </tr>
+                  <tr>
+                    <td class="mono">internal/hqc</td>
+                    <td>PQClean v2024-02-23</td>
+                    <td>Bit-exact PQClean HQC-192 &amp; HQC-256 <code>nistkat-sha256</code></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="dudect-strip" role="group" aria-label="Dudect Welch's t-test timing flatness measurements">
+              <div class="dudect-cell">
+                <div class="label">KEM-L3-FAST</div>
+                <div class="value">|t| = 1.332</div>
+                <div class="sub">Decaps (n=200, &lt; 4.5)</div>
+              </div>
+              <div class="dudect-cell">
+                <div class="label">KEM-L5-STD</div>
+                <div class="value">|t| = 0.548</div>
+                <div class="sub">Decaps (n=150, &lt; 4.5)</div>
+              </div>
+              <div class="dudect-cell">
+                <div class="label">KEM-L5-NOSTRUCT</div>
+                <div class="value">|t| = 0.939</div>
+                <div class="sub">Decaps (n=80, &lt; 4.5)</div>
+              </div>
+              <div class="dudect-cell">
+                <div class="label">KMOS3-Envelope</div>
+                <div class="value">|t| = 0.656</div>
+                <div class="sub">Open CTX (n=200, &lt; 4.5)</div>
+              </div>
+            </div>
+          </div>
+
+          <aside class="card boundary-box">
+            <h3>Transparent Engineering Boundaries</h3>
+            <ul class="boundary-list">
+              <li>
+                <strong>KEM Internal SHAKE256:</strong> Signature suites decouple hash families completely (SHAKE + SHA-2) and the combiner uses DualHash/DualPRF, but both internal KEM legs rely on SHAKE256 per their FIPS/ISO/NIST specifications.
+              </li>
+              <li>
+                <strong>HQC Pre-FIPS Status:</strong> Suites <code>0x0101&ndash;0x0103</code> pin Round-4 <code>HQC v2024-02-23</code> (<code>StatusPreFIPS</code>). IDs <code>0x0111&ndash;0x0113</code> are reserved for finalized NIST FIPS 207 HQC.
+              </li>
+              <li>
+                <strong>Go 1.24 Runtime Boundaries:</strong> <code>internal/ct.Wipe*</code> and <code>WipeHash</code> perform best-effort memory scrubbing, but Go&rsquo;s GC does not formally guarantee erasure and Go 1.24 <code>crypto/mlkem</code> / <code>crypto/aes</code> do not expose internal key-schedule wiping.
+              </li>
+              <li>
+                <strong>64-Bit Constant-Time MUL:</strong> HQC <code>bmul32</code>, ML-DSA Montgomery arithmetic, and FrodoKEM assume constant-time hardware integer multiplication (standard on modern <code>amd64</code> / <code>arm64</code>).
+              </li>
+            </ul>
+          </aside>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <div class="social-links">
+        <a href="https://21no.de/" rel="noopener noreferrer">21no.de</a>
+        <a href="https://github.com/BackendStack21/k-mosaic-go" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/BackendStack21/k-mosaic-go/blob/main/docs/RFC_V3.md" rel="noopener noreferrer">RFC v3.0</a>
+        <a href="https://github.com/BackendStack21/k-mosaic-go/blob/main/SECURITY_ASSESSMENT.md" rel="noopener noreferrer">Security Assessment</a>
+        <a href="https://github.com/BackendStack21/k-mosaic-go/blob/main/BenchmarkReport.md" rel="noopener noreferrer">Benchmarks</a>
+        <a href="https://github.com/BackendStack21/k-mosaic-go/blob/main/CLI.md" rel="noopener noreferrer">CLI Docs</a>
+      </div>
+      <p>
+        <strong>kMOSAIC v3</strong> &middot; <a href="https://k-mosaic.21no.de/">k-mosaic.21no.de</a> &middot; Built at <a href="https://21no.de/" rel="noopener noreferrer">21no.de</a> &middot; MIT License
+      </p>
+    </div>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
