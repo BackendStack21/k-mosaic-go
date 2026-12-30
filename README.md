@@ -127,18 +127,23 @@ go run ./examples/basic
 
 ---
 
-## CLI Quick Start
+## CLI & TUI Quick Start
 
-Install a precompiled, SHA-256-verified static binary (auto-detecting Linux, macOS, FreeBSD, and Windows across 14 OS/architecture targets):
+Install precompiled, SHA-256-verified static binaries (auto-detecting Linux, macOS, FreeBSD, and Windows across 14 OS/architecture targets for `k-mosaic-cli`, and 9 Linux/macOS targets for `k-mosaic-tui` powered by first-party [`BackendStack21/kTerminalUI`](https://github.com/BackendStack21/kTerminalUI)):
 
 ```bash
+# Install k-mosaic-cli (all 14 OS/arch targets)
 curl -fsSL https://k-mosaic.21no.de/install.sh | sh
+
+# Install both k-mosaic-cli and k-mosaic-tui (Linux & macOS)
+curl -fsSL https://k-mosaic.21no.de/install.sh | sh -s -- --all
 ```
 
 Or build directly from source with Go 1.24+:
 
 ```bash
 go build -o k-mosaic-cli ./cmd/k-mosaic-cli
+make build-tui && ./k-mosaic-tui   # Interactive 5-workspace TUI (Linux & macOS)
 
 # List all 6 registered v3 suites
 ./k-mosaic-cli suites

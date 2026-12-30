@@ -52,3 +52,6 @@ tmp/
 # Ignore local CLI tool binary (anchored: the source directory has the same name)
 /k-mosaic-cli
 /cmd/k-mosaic-cli/k-mosaic-cli
+k-mosaic-tui
+go.work
+go.work.sum

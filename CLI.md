@@ -6,13 +6,14 @@
 
 ### Precompiled Multi-Arch Binary (Recommended)
 
-Auto-detects your OS and CPU architecture across 14 supported OS/architecture targets (`linux/{amd64,arm64,386,armv7,riscv64,ppc64le,s390x}`, `darwin/{amd64,arm64}`, `freebsd/{amd64,arm64}`, `windows/{amd64,arm64,386}`) and verifies `SHA256SUMS` before installing:
+Auto-detects your OS and CPU architecture across 14 supported OS/architecture targets for `k-mosaic-cli` (`linux/{amd64,arm64,386,armv7,riscv64,ppc64le,s390x}`, `darwin/{amd64,arm64}`, `freebsd/{amd64,arm64}`, `windows/{amd64,arm64,386}`) and 9 Linux/macOS targets for `k-mosaic-tui` (first-party `kTerminalUI`), verifying `SHA256SUMS` before installing:
 
 ```bash
-curl -fsSL https://k-mosaic.21no.de/install.sh | sh
+curl -fsSL https://k-mosaic.21no.de/install.sh | sh              # k-mosaic-cli
+curl -fsSL https://k-mosaic.21no.de/install.sh | sh -s -- --all # k-mosaic-cli + k-mosaic-tui
 ```
 
-Optional overrides: `KMOSAIC_VERSION=v3.0.0`, `KMOSAIC_INSTALL_DIR=/usr/local/bin`, `KMOSAIC_REPO=BackendStack21/k-mosaic-go`, `KMOSAIC_DRY_RUN=1` (or `--dry-run`).
+Optional overrides: `KMOSAIC_INSTALL=cli|tui|all` (or `--cli`/`--tui`/`--all`), `KMOSAIC_VERSION=v3.0.0`, `KMOSAIC_INSTALL_DIR=/usr/local/bin`, `KMOSAIC_REPO=BackendStack21/k-mosaic-go`, `KMOSAIC_DRY_RUN=1` (or `--dry-run`).
 
 ### From Source (Go 1.24+, Zero External Dependencies)
 

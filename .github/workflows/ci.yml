@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   verify:
-    name: Verify (Go 1.24, race, 386, objdump v1/v3, fuzz, 14-target cross-compile)
+    name: Verify (Go 1.24, zero-dep core, TUI, race, 386, objdump v1/v3, fuzz, multi-arch)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,22 +20,29 @@ jobs:
         with:
           go-version: '1.24'
 
-      - name: Check zero external dependencies
+      - name: Check zero external dependencies in core module
         run: |
           if [ -e go.sum ]; then
-            echo "error: go.sum must not exist in a zero-dependency module"
+            echo "error: go.sum must not exist in zero-dependency core module"
             exit 1
           fi
           if grep -E '^[[:space:]]*(require|replace)([[:space:]]|\()' go.mod; then
             echo "error: go.mod must have zero require/replace directives"
             exit 1
           fi
-          mods=$(go list -m all | wc -l)
+          mods=$(GOWORK=off go list -m all | wc -l)
           if [ "$mods" -ne 1 ]; then
             echo "error: go list -m all returned $mods modules (expected 1)"
-            go list -m all
+            GOWORK=off go list -m all
             exit 1
           fi
+
+      - name: Check fsutil lockstep parity and TUI first-party-only deps
+        run: |
+          set -eu
+          diff -ru internal/fsutil tui/internal/fsutil
+          ! grep -E '// indirect' tui/go.mod
+          ! grep -E '^[[:space:]]*replace([[:space:]]|\()' tui/go.mod
 
       - name: Check gofmt
         run: |
@@ -61,54 +68,46 @@ jobs:
               KMOSAIC_OS_OVERRIDE="${pair%/*}" KMOSAIC_ARCH_OVERRIDE="${pair#*/}" \
               sh site/install.sh >/dev/null
           done
+          for pair in \
+            Linux/x86_64 Linux/aarch64 Linux/i686 Linux/armv7l Linux/riscv64 Linux/ppc64le Linux/s390x \
+            Darwin/x86_64 Darwin/arm64; do
+            KMOSAIC_DRY_RUN=1 KMOSAIC_VERSION=v3.0.0 \
+              KMOSAIC_OS_OVERRIDE="${pair%/*}" KMOSAIC_ARCH_OVERRIDE="${pair#*/}" \
+              sh site/install.sh --all >/dev/null
+          done
 
-      - name: Go vet (amd64 & 386)
+      - name: Go vet (core amd64/386 + TUI)
         run: |
-          go vet ./...
-          GOARCH=386 go vet ./...
+          GOWORK=off go vet ./...
+          GOWORK=off GOARCH=386 go vet ./...
+          make test-tui
 
-      - name: Test with race detector (ACVP, ISO, PQClean KATs, CLI)
-        run: go test -race -count=1 ./...
+      - name: Test core with race detector (ACVP, ISO, PQClean KATs, CLI)
+        run: GOWORK=off go test -race -count=1 ./...
 
       - name: Constant-time objdump audit (GOAMD64=v1 & v3, prod + noinline)
         run: |
-          GOAMD64=v1 go test -v -count=1 -run '^(TestParseFuncDisasm|TestObjdumpConstantTimeKernels)$' ./kem/
-          GOAMD64=v3 go test -v -count=1 -run '^(TestParseFuncDisasm|TestObjdumpConstantTimeKernels)$' ./kem/
+          GOWORK=off GOAMD64=v1 go test -v -count=1 -run '^(TestParseFuncDisasm|TestObjdumpConstantTimeKernels)$' ./kem/
+          GOWORK=off GOAMD64=v3 go test -v -count=1 -run '^(TestParseFuncDisasm|TestObjdumpConstantTimeKernels)$' ./kem/
 
-      - name: Test 32-bit (GOARCH=386)
-        run: GOARCH=386 go test -count=1 ./...
+      - name: Test core 32-bit (GOARCH=386)
+        run: GOWORK=off GOARCH=386 go test -count=1 ./...
 
-      - name: Fuzz smoke tests (combiner, wire, suite, KEM, SIG, CLI contracts)
+      - name: Fuzz smoke tests (core + CLI + TUI contracts)
         run: |
-          go test -run=^$ -fuzz=FuzzDSKEMDecapsAndEnvelopeOpen -fuzztime=5s ./combiner/
-          go test -run=^$ -fuzz=FuzzTESIGVerify -fuzztime=5s ./combiner/
-          go test -run=^$ -fuzz=FuzzWireContract -fuzztime=5s ./wire/
-          go test -run=^$ -fuzz=FuzzSuitePolicyContract -fuzztime=5s ./suite/
-          go test -run=^$ -fuzz=FuzzKEMRealDecapsAndOpen -fuzztime=5s ./kem/
-          go test -run=^$ -fuzz=FuzzKEMContractInvariants -fuzztime=5s ./kem/
-          go test -run=^$ -fuzz=FuzzSIGRealVerifyAndParse -fuzztime=5s ./sign/
-          go test -run=^$ -fuzz=FuzzSIGContractInvariants -fuzztime=5s ./sign/
-          go test -run=^$ -fuzz=FuzzCLIContract -fuzztime=5s ./cmd/k-mosaic-cli/
+          make fuzz
+          make fuzz-tui
 
-      - name: Cross-compile matrix (all 14 release targets + test binaries)
+      - name: Cross-compile matrix (14 core/CLI targets + 9 TUI targets)
         run: |
-          set -eu
-          for entry in \
-            linux/amd64/ linux/arm64/ linux/386/ linux/arm/7 linux/riscv64/ linux/ppc64le/ linux/s390x/ \
-            darwin/amd64/ darwin/arm64/ \
-            freebsd/amd64/ freebsd/arm64/ \
-            windows/amd64/ windows/arm64/ windows/386/; do
-            IFS='/' read -r goos goarch goarm <<EOF
-          $entry
-          EOF
-            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" GOARM="$goarm" go build ./...
-            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" GOARM="$goarm" go test -c -o /dev/null ./kem ./sign ./combiner ./wire ./suite ./cmd/k-mosaic-cli
-            echo "OK: ${goos}/${goarch}${goarm:+ (GOARM=${goarm})}"
-          done
+          make cross-build
+          make cross-build-tui
 
-      - name: Build and smoke-test CLI (with version ldflag) & example
+      - name: Build and smoke-test CLI, TUI & example
         run: |
-          go run ./examples/basic
-          go build -trimpath -ldflags="-s -w -X main.cliVersion=3.0.0-ci" -o k-mosaic-cli ./cmd/k-mosaic-cli
+          GOWORK=off go run ./examples/basic
+          GOWORK=off go build -trimpath -ldflags="-s -w -X main.cliVersion=3.0.0-ci" -o k-mosaic-cli ./cmd/k-mosaic-cli
           ./k-mosaic-cli version | grep -F "3.0.0-ci"
           ./k-mosaic-cli suites
+          make build-tui
+          ./k-mosaic-tui version

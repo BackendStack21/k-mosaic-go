@@ -3,19 +3,17 @@
 package main
 
 import (
-	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
-	"runtime"
 	"strings"
 
 	"github.com/BackendStack21/k-mosaic-go/v3/combiner"
 	"github.com/BackendStack21/k-mosaic-go/v3/internal/ct"
+	"github.com/BackendStack21/k-mosaic-go/v3/internal/fsutil"
 	"github.com/BackendStack21/k-mosaic-go/v3/kem"
 	"github.com/BackendStack21/k-mosaic-go/v3/sign"
 	"github.com/BackendStack21/k-mosaic-go/v3/suite"
@@ -407,8 +405,8 @@ func cmdSeal(args []string, stdout, stderr io.Writer) error {
 	if fs.NArg() != 0 || *pkPath == "" || *inPath == "" || *outPath == "" {
 		return usageErrorf("seal requires -pk, -in, and -out paths")
 	}
-	if samePath(*pkPath, *outPath) {
-		return usageErrorf("-pk and -out must not refer to the same file")
+	if samePath(*pkPath, *outPath) || samePath(*inPath, *outPath) {
+		return usageErrorf("-out must not refer to the same file as -pk or -in")
 	}
 	policy, err := buildPolicy(*minCat, *finalizedOnly)
 	if err != nil {
@@ -459,8 +457,8 @@ func cmdOpen(args []string, stdout, stderr io.Writer) error {
 	if fs.NArg() != 0 || *skPath == "" || *inPath == "" || *outPath == "" {
 		return usageErrorf("open requires -sk, -in, and -out paths")
 	}
-	if samePath(*skPath, *outPath) {
-		return usageErrorf("-sk and -out must not refer to the same file")
+	if samePath(*skPath, *outPath) || samePath(*inPath, *outPath) {
+		return usageErrorf("-out must not refer to the same file as -sk or -in")
 	}
 	policy, err := buildPolicy(*minCat, *finalizedOnly)
 	if err != nil {
@@ -541,7 +539,7 @@ func cmdSign(args []string, stdout, stderr io.Writer) error {
 	}
 	defer sk.Close()
 
-	f, err := os.Open(*inPath)
+	f, _, err := fsutil.OpenRegularNoBlock(*inPath, false)
 	if err != nil {
 		return err
 	}
@@ -594,9 +592,9 @@ func cmdVerify(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.Open(*inPath)
+	f, _, err := fsutil.OpenRegularNoBlock(*inPath, false)
 	if err != nil {
-		return err
+		return fmt.Errorf("verify stream error: %w", err)
 	}
 	defer f.Close()
 
@@ -623,124 +621,24 @@ func cmdInspect(args []string, stdout, stderr io.Writer) error {
 	if fs.NArg() != 1 {
 		return usageErrorf("inspect requires exactly one file path")
 	}
-	f, err := os.Open(fs.Arg(0))
+	hdr, st, err := fsutil.ReadWireHeaderPrefix(fs.Arg(0))
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-
-	st, err := f.Stat()
+	obj, err := wire.InspectHeaderAndSize(hdr, st.Size(), combiner.MaxPlaintextSize)
 	if err != nil {
 		return err
 	}
-	if !st.Mode().IsRegular() {
-		return fmt.Errorf("%q is not a regular file", fs.Arg(0))
-	}
-	fileSize := st.Size()
-	if fileSize < wire.HeaderSize {
-		return fmt.Errorf("file too short (%d B < %d B Wire v5 header)", fileSize, wire.HeaderSize)
-	}
-
-	var hdr [wire.HeaderSize]byte
-	if _, err := io.ReadFull(f, hdr[:]); err != nil {
-		return fmt.Errorf("read Wire v5 header: %w", err)
-	}
-	objType := hdr[5]
-	typeName := objectTypeName(objType)
-	if typeName == "" {
-		return fmt.Errorf("unknown Wire Format v5 object type %d", objType)
-	}
-	_, id, _, err := wire.ParseHeader(hdr[:], objType)
-	if err != nil {
-		return err
-	}
-
-	switch objType {
-	case wire.TypeKEMPublicKey, wire.TypeKEMSecretKey, wire.TypeKEMCiphertext, wire.TypeEnvelope:
-		kInfo, err := suite.LookupKEM(id)
-		if err != nil {
-			return fmt.Errorf("object type %s requires KEM suite: %w", typeName, err)
-		}
-		switch objType {
-		case wire.TypeKEMPublicKey:
-			if fileSize != int64(kInfo.PKSize()) {
-				return fmt.Errorf("invalid %s length %d B (want %d B)", typeName, fileSize, kInfo.PKSize())
-			}
-		case wire.TypeKEMSecretKey:
-			if fileSize != int64(kInfo.SKSize()) {
-				return fmt.Errorf("invalid %s length %d B (want %d B)", typeName, fileSize, kInfo.SKSize())
-			}
-		case wire.TypeKEMCiphertext:
-			if fileSize != int64(kInfo.CTSize()) {
-				return fmt.Errorf("invalid %s length %d B (want %d B)", typeName, fileSize, kInfo.CTSize())
-			}
-		case wire.TypeEnvelope:
-			if fileSize < int64(kInfo.MinEnvelopeSize()) {
-				return fmt.Errorf("truncated %s length %d B (minimum %d B)", typeName, fileSize, kInfo.MinEnvelopeSize())
-			}
-			if uint64(fileSize-int64(kInfo.MinEnvelopeSize())) > combiner.MaxPlaintextSize {
-				return fmt.Errorf("%s payload exceeds MaxPlaintextSize (%d B)", typeName, combiner.MaxPlaintextSize)
-			}
-			var ctHdr [wire.HeaderSize]byte
-			if _, err := io.ReadFull(f, ctHdr[:]); err != nil {
-				return fmt.Errorf("read embedded envelope CT header: %w", err)
-			}
-			_, ctID, _, err := wire.ParseHeader(ctHdr[:], wire.TypeKEMCiphertext)
-			if err != nil {
-				return fmt.Errorf("invalid embedded envelope CT header: %w", err)
-			}
-			if ctID != id {
-				return fmt.Errorf("embedded envelope CT suite 0x%04x does not match envelope suite 0x%04x", uint16(ctID), uint16(id))
-			}
-		}
+	if obj.IsKEM {
+		kInfo, _ := suite.LookupKEM(obj.SuiteID)
 		fmt.Fprintf(stdout, "Object:   %s (type=%d)\nSuite:    %s (0x%04x)\nCategory: NIST L%d (%s)\nLegs:     %s + %s\nSize:     %d B\n",
-			typeName, objType, kInfo.Name, uint16(kInfo.ID), kInfo.Category, kInfo.Status, kInfo.Leg1Name, kInfo.Leg2Name, fileSize)
+			obj.TypeName, obj.ObjType, kInfo.Name, uint16(kInfo.ID), kInfo.Category, kInfo.Status, kInfo.Leg1Name, kInfo.Leg2Name, obj.FileSize)
 		return nil
-
-	case wire.TypeSignPublicKey, wire.TypeSignSecretKey, wire.TypeSignature:
-		sInfo, err := suite.LookupSIG(id)
-		if err != nil {
-			return fmt.Errorf("object type %s requires signature suite: %w", typeName, err)
-		}
-		var want int64
-		switch objType {
-		case wire.TypeSignPublicKey:
-			want = int64(sInfo.PKSize())
-		case wire.TypeSignSecretKey:
-			want = int64(sInfo.SKSize())
-		case wire.TypeSignature:
-			want = int64(sInfo.SigSize())
-		}
-		if fileSize != want {
-			return fmt.Errorf("invalid %s length %d B (want %d B)", typeName, fileSize, want)
-		}
-		fmt.Fprintf(stdout, "Object:   %s (type=%d)\nSuite:    %s (0x%04x)\nCategory: NIST L%d (%s)\nLegs:     %s -> %s\nSize:     %d B\n",
-			typeName, objType, sInfo.Name, uint16(sInfo.ID), sInfo.Category, sInfo.Status, sInfo.Leg1Name, sInfo.Leg2Name, fileSize)
-		return nil
-	default:
-		return fmt.Errorf("unknown Wire Format v5 object type %d", objType)
 	}
-}
-
-func objectTypeName(t byte) string {
-	switch t {
-	case wire.TypeKEMPublicKey:
-		return "KEM Public Key"
-	case wire.TypeKEMSecretKey:
-		return "KEM Secret Key"
-	case wire.TypeKEMCiphertext:
-		return "KEM Ciphertext"
-	case wire.TypeEnvelope:
-		return "KMOS3-Envelope"
-	case wire.TypeSignPublicKey:
-		return "Signature Verify Key"
-	case wire.TypeSignSecretKey:
-		return "Signature Sign Key"
-	case wire.TypeSignature:
-		return "TE-SIG Signature"
-	default:
-		return ""
-	}
+	sInfo, _ := suite.LookupSIG(obj.SuiteID)
+	fmt.Fprintf(stdout, "Object:   %s (type=%d)\nSuite:    %s (0x%04x)\nCategory: NIST L%d (%s)\nLegs:     %s -> %s\nSize:     %d B\n",
+		obj.TypeName, obj.ObjType, sInfo.Name, uint16(sInfo.ID), sInfo.Category, sInfo.Status, sInfo.Leg1Name, sInfo.Leg2Name, obj.FileSize)
+	return nil
 }
 
 func writeHexSecret(w io.Writer, ss []byte) error {
@@ -753,155 +651,25 @@ func writeHexSecret(w io.Writer, ss []byte) error {
 }
 
 func readFileBounded(path string, maxBytes int64) ([]byte, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if st.IsDir() {
-		return nil, fmt.Errorf("%q is a directory", path)
-	}
-	if st.Mode().IsRegular() && st.Size() > maxBytes {
-		return nil, fmt.Errorf("file %q exceeds maximum expected size (%d B)", path, maxBytes)
-	}
-	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) > maxBytes {
-		ct.WipeBytes(data)
-		return nil, fmt.Errorf("file %q exceeds maximum expected size (%d B)", path, maxBytes)
-	}
-	return data, nil
+	return fsutil.ReadFileBounded(path, maxBytes, false)
 }
 
 func readSecretKeyFile(path string, stderr io.Writer) ([]byte, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
+	data, broadPerm, perm, err := fsutil.ReadSecretKeyFile(path, suite.SecretKeySize, true)
+	if broadPerm {
+		fmt.Fprintf(stderr, "warning: secret key %q has overly broad permissions %04o (recommend 0600)\n", path, perm)
 	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if st.IsDir() {
-		return nil, fmt.Errorf("%q is a directory", path)
-	}
-	if runtime.GOOS != "windows" && st.Mode().Perm()&0o077 != 0 {
-		fmt.Fprintf(stderr, "warning: secret key %q has overly broad permissions %04o (recommend 0600)\n", path, st.Mode().Perm())
-	}
-	if st.Mode().IsRegular() && st.Size() > suite.SecretKeySize {
-		return nil, fmt.Errorf("file %q exceeds maximum expected size (%d B)", path, suite.SecretKeySize)
-	}
-	data, err := io.ReadAll(io.LimitReader(f, suite.SecretKeySize+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) > suite.SecretKeySize {
-		ct.WipeBytes(data)
-		return nil, fmt.Errorf("file %q exceeds maximum expected size (%d B)", path, suite.SecretKeySize)
-	}
-	return data, nil
+	return data, err
 }
 
 func samePath(a, b string) bool {
-	if stA, errA := os.Stat(a); errA == nil {
-		if stB, errB := os.Stat(b); errB == nil && os.SameFile(stA, stB) {
-			return true
-		}
-	}
-	ca := canonicalizePath(a)
-	cb := canonicalizePath(b)
-	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
-		return strings.EqualFold(ca, cb)
-	}
-	return ca == cb
-}
-
-func canonicalizePath(p string) string {
-	abs, err := filepath.Abs(p)
-	if err != nil {
-		return filepath.Clean(p)
-	}
-	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
-		return resolved
-	}
-	dir := filepath.Dir(abs)
-	base := filepath.Base(abs)
-	if resolvedDir, err := filepath.EvalSymlinks(dir); err == nil {
-		return filepath.Join(resolvedDir, base)
-	}
-	return abs
+	return fsutil.SamePath(a, b)
 }
 
 func ensureNotExists(path string) error {
-	_, err := os.Lstat(path)
-	if err == nil {
-		return fmt.Errorf("refusing to overwrite existing file %q (pass -force to overwrite)", path)
-	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("cannot stat %q: %w", path, err)
-	}
-	return nil
+	return fsutil.EnsureNotExists(path)
 }
 
-// writeFileAtomic writes data atomically in path's directory.
-//   - secret == true creates the file with strict 0600 permissions.
-//   - secret == false creates the file with 0666 masked by the process umask.
-//   - force == false links atomically via os.Link (failing on existing files or
-//     dangling symlinks without a TOCTOU overwrite window).
-//   - force == true atomically replaces path via os.Rename.
 func writeFileAtomic(path string, data []byte, secret, force bool) error {
-	dir := filepath.Dir(path)
-	var suffix [12]byte
-	if _, err := io.ReadFull(rand.Reader, suffix[:]); err != nil {
-		return err
-	}
-	tmpPath := filepath.Join(dir, ".kmosaic-tmp-"+hex.EncodeToString(suffix[:]))
-	perm := os.FileMode(0o666)
-	if secret {
-		perm = 0o600
-	}
-	tmp, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm)
-	if err != nil {
-		return err
-	}
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if force {
-		if err := os.Rename(tmpPath, path); err != nil {
-			return err
-		}
-		cleanup = false
-		return nil
-	}
-	if err := os.Link(tmpPath, path); err != nil {
-		if errors.Is(err, os.ErrExist) {
-			return fmt.Errorf("refusing to overwrite existing file %q (pass -force to overwrite)", path)
-		}
-		return err
-	}
-	_ = os.Remove(tmpPath)
-	cleanup = false
-	return nil
+	return fsutil.WriteFileAtomic(path, data, secret, force)
 }

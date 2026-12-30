@@ -1,12 +1,16 @@
 #!/bin/sh
-# kMOSAIC v3 CLI installer — https://k-mosaic.21no.de/install.sh
-# Downloads, SHA-256 verifies, and installs the precompiled k-mosaic-cli binary
-# for your OS and CPU architecture from GitHub Releases.
+# kMOSAIC v3 CLI & TUI installer — https://k-mosaic.21no.de/install.sh
+# Downloads, SHA-256 verifies, and installs precompiled k-mosaic-cli (all 14
+# OS/arch targets) and/or k-mosaic-tui (all 9 Linux/macOS targets) binaries
+# from GitHub Releases.
 #
 # Usage:
 #   curl -fsSL https://k-mosaic.21no.de/install.sh | sh
+#   curl -fsSL https://k-mosaic.21no.de/install.sh | sh -s -- --all
+#   curl -fsSL https://k-mosaic.21no.de/install.sh | sh -s -- --tui
 #
 # Optional environment variables:
+#   KMOSAIC_INSTALL      Component to install: cli (default), tui, or all
 #   KMOSAIC_VERSION      Release tag to install (default: latest, e.g. v3.0.0)
 #   KMOSAIC_INSTALL_DIR  Destination directory (default: /usr/local/bin if writable, else ~/.local/bin)
 #   KMOSAIC_REPO         GitHub owner/repo (default: BackendStack21/k-mosaic-go)
@@ -16,6 +20,7 @@ set -eu
 
 REPO="${KMOSAIC_REPO:-BackendStack21/k-mosaic-go}"
 VERSION="${KMOSAIC_VERSION:-latest}"
+INSTALL_MODE="${KMOSAIC_INSTALL:-cli}"
 DRY_RUN="${KMOSAIC_DRY_RUN:-0}"
 
 say() {
@@ -23,7 +28,7 @@ say() {
 }
 
 fail() {
-  printf 'k-mosaic-cli install error: %s\n' "$*" >&2
+  printf 'k-mosaic install error: %s\n' "$*" >&2
   exit 1
 }
 
@@ -33,7 +38,7 @@ need_cmd() {
 
 validate_repo() {
   case "$1" in
-    */*/*|/*|*/|""|*[!A-Za-z0-9._/-]*|*..* )
+    */*/*|/*|*/|""|*[!A-Za-z0-9._/-]*|*..*)
       fail "invalid GitHub repository format: $1 (expected owner/repo)"
       ;;
     */*)
@@ -42,6 +47,13 @@ validate_repo() {
     *)
       fail "invalid GitHub repository format: $1 (expected owner/repo)"
       ;;
+  esac
+}
+
+validate_install_mode() {
+  case "$1" in
+    cli|tui|all) return 0 ;;
+    *) fail "invalid KMOSAIC_INSTALL mode: $1 (expected cli, tui, or all)" ;;
   esac
 }
 
@@ -86,6 +98,20 @@ validate_target_pair() {
   esac
 }
 
+validate_tui_target() {
+  os="$1"
+  arch="$2"
+  case "${os}/${arch}" in
+    linux/amd64|linux/arm64|linux/386|linux/armv7|linux/riscv64|linux/ppc64le|linux/s390x|\
+    darwin/amd64|darwin/arm64)
+      return 0
+      ;;
+    *)
+      fail "k-mosaic-tui requires Linux or macOS (kTerminalUI); use k-mosaic-cli on ${os}/${arch}"
+      ;;
+  esac
+}
+
 validate_tag() {
   case "$1" in
     v[0-9]*.[0-9]*.[0-9]*)
@@ -118,7 +144,7 @@ resolve_latest_tag() {
   elif need_cmd wget; then
     eff_url="$(wget -q --https-only --spider --max-redirect=5 -S "$url" 2>&1 | awk '/^[[:space:]]*[Ll]ocation:/ {loc=$2} END {gsub(/\r/, "", loc); print loc}')" || fail "failed to resolve latest release from $url"
   else
-    fail "curl or wget is required to download k-mosaic-cli"
+    fail "curl or wget is required to download k-mosaic binaries"
   fi
   tag="${eff_url##*/}"
   tag="${tag%%[?#]*}"
@@ -136,7 +162,7 @@ download_file() {
   elif need_cmd wget; then
     wget -q --https-only -O "$dst_path" "$src_url" || fail "download failed: $src_url"
   else
-    fail "curl or wget is required to download k-mosaic-cli"
+    fail "curl or wget is required to download k-mosaic binaries"
   fi
 }
 
@@ -166,15 +192,70 @@ choose_install_dir() {
   fi
 }
 
+install_component() {
+  comp="$1"
+  bin_name="$2"
+  ext="$3"
+  archive="$4"
+  archive_url="${BASE_URL}/${archive}"
+
+  say "Installing ${comp} ${TAG} for ${OS}/${ARCH}..."
+  download_file "$archive_url" "${WORK_DIR}/${archive}"
+
+  expected_sum="$(awk -v name="$archive" '{sub(/\r$/, ""); if ($2 == name || $2 == "*" name) {print tolower($1); exit}}' "${WORK_DIR}/SHA256SUMS")"
+  if [ -z "$expected_sum" ] || ! validate_sha256_hex "$expected_sum"; then
+    fail "valid SHA-256 checksum entry for ${archive} not found in SHA256SUMS"
+  fi
+  actual_sum="$(compute_sha256 "${WORK_DIR}/${archive}")"
+  if ! validate_sha256_hex "$actual_sum"; then
+    fail "failed to compute valid SHA-256 digest for ${archive}"
+  fi
+  if [ "$actual_sum" != "$expected_sum" ]; then
+    fail "SHA-256 checksum mismatch for ${archive} (expected ${expected_sum}, got ${actual_sum})"
+  fi
+  say "Verified SHA-256 (${comp}): ${actual_sum}"
+
+  ext_dir="${WORK_DIR}/extract_${comp}"
+  mkdir -p "$ext_dir"
+  if [ "$ext" = "zip" ]; then
+    need_cmd unzip || fail "unzip is required to extract ${archive}"
+    unzip -q -o "${WORK_DIR}/${archive}" "${bin_name}" -d "$ext_dir"
+  else
+    need_cmd tar || fail "tar is required to extract ${archive}"
+    tar -xzf "${WORK_DIR}/${archive}" -C "$ext_dir" "${bin_name}"
+  fi
+
+  if [ ! -f "${ext_dir}/${bin_name}" ] || [ -L "${ext_dir}/${bin_name}" ]; then
+    fail "expected regular binary ${bin_name} not found inside ${archive}"
+  fi
+
+  mkdir -p "$INSTALL_DIR"
+  STAGED_BIN="$(mktemp "${INSTALL_DIR}/.${bin_name}.tmp.XXXXXX")"
+  cat "${ext_dir}/${bin_name}" > "$STAGED_BIN"
+  chmod 0755 "$STAGED_BIN"
+  mv -f "$STAGED_BIN" "${INSTALL_DIR}/${bin_name}"
+  STAGED_BIN=""
+
+  say "Installed ${bin_name} to ${INSTALL_DIR}/${bin_name}"
+  "${INSTALL_DIR}/${bin_name}" version || true
+}
+
 main() {
   for arg in "$@"; do
     case "$arg" in
       --dry-run) DRY_RUN=1 ;;
+      --cli)     INSTALL_MODE="cli" ;;
+      --tui)     INSTALL_MODE="tui" ;;
+      --all)     INSTALL_MODE="all" ;;
       -h|--help)
-        say "k-mosaic-cli installer (https://k-mosaic.21no.de/install.sh)"
-        say "Usage: curl -fsSL https://k-mosaic.21no.de/install.sh | sh"
-        say "Options: --dry-run  Print detected OS/arch and release asset URLs without installing"
-        say "Env: KMOSAIC_VERSION, KMOSAIC_INSTALL_DIR, KMOSAIC_REPO"
+        say "kMOSAIC v3 installer (https://k-mosaic.21no.de/install.sh)"
+        say "Usage: curl -fsSL https://k-mosaic.21no.de/install.sh | sh [-s -- --cli|--tui|--all]"
+        say "Options:"
+        say "  --cli      Install k-mosaic-cli (default; 14 OS/arch targets)"
+        say "  --tui      Install k-mosaic-tui (Linux & macOS; 9 targets)"
+        say "  --all      Install both k-mosaic-cli and k-mosaic-tui (Linux & macOS)"
+        say "  --dry-run  Print detected OS/arch and release asset URLs without installing"
+        say "Env: KMOSAIC_INSTALL, KMOSAIC_VERSION, KMOSAIC_INSTALL_DIR, KMOSAIC_REPO"
         exit 0
         ;;
       *) fail "unknown argument: $arg" ;;
@@ -182,44 +263,57 @@ main() {
   done
 
   validate_repo "$REPO"
+  validate_install_mode "$INSTALL_MODE"
   OS="$(detect_os)"
   ARCH="$(detect_arch)"
   validate_target_pair "$OS" "$ARCH"
 
+  if [ "$INSTALL_MODE" = "tui" ] || [ "$INSTALL_MODE" = "all" ]; then
+    validate_tui_target "$OS" "$ARCH"
+  fi
+
   if [ "$OS" = "windows" ]; then
-    EXT="zip"
-    BIN_NAME="k-mosaic-cli.exe"
+    CLI_EXT="zip"
+    CLI_BIN="k-mosaic-cli.exe"
   else
-    EXT="tar.gz"
-    BIN_NAME="k-mosaic-cli"
+    CLI_EXT="tar.gz"
+    CLI_BIN="k-mosaic-cli"
   fi
 
   if [ "$VERSION" = "latest" ]; then
     if [ "$DRY_RUN" = "1" ]; then
       TAG="latest"
-      ARCHIVE="k-mosaic-cli_<tag>_${OS}_${ARCH}.${EXT}"
+      TAG_LABEL="<tag>"
       BASE_URL="https://github.com/${REPO}/releases/latest/download"
     else
       TAG="$(resolve_latest_tag)"
       validate_tag "$TAG"
-      ARCHIVE="k-mosaic-cli_${TAG}_${OS}_${ARCH}.${EXT}"
+      TAG_LABEL="$TAG"
       BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
     fi
   else
     TAG="$VERSION"
     validate_tag "$TAG"
-    ARCHIVE="k-mosaic-cli_${TAG}_${OS}_${ARCH}.${EXT}"
+    TAG_LABEL="$TAG"
     BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
   fi
 
   INSTALL_DIR="$(choose_install_dir)"
-  ARCHIVE_URL="${BASE_URL}/${ARCHIVE}"
+  CLI_ARCHIVE="k-mosaic-cli_${TAG_LABEL}_${OS}_${ARCH}.${CLI_EXT}"
+  TUI_ARCHIVE="k-mosaic-tui_${TAG_LABEL}_${OS}_${ARCH}.tar.gz"
   SUMS_URL="${BASE_URL}/SHA256SUMS"
 
   if [ "$DRY_RUN" = "1" ]; then
+    say "mode=${INSTALL_MODE}"
     say "target=${OS}/${ARCH}"
-    say "archive=${ARCHIVE}"
-    say "archive_url=${ARCHIVE_URL}"
+    if [ "$INSTALL_MODE" = "cli" ] || [ "$INSTALL_MODE" = "all" ]; then
+      say "cli_archive=${CLI_ARCHIVE}"
+      say "cli_url=${BASE_URL}/${CLI_ARCHIVE}"
+    fi
+    if [ "$INSTALL_MODE" = "tui" ] || [ "$INSTALL_MODE" = "all" ]; then
+      say "tui_archive=${TUI_ARCHIVE}"
+      say "tui_url=${BASE_URL}/${TUI_ARCHIVE}"
+    fi
     say "checksums_url=${SUMS_URL}"
     say "install_dir=${INSTALL_DIR}"
     exit 0
@@ -237,45 +331,14 @@ main() {
   trap 'cleanup; exit 130' INT
   trap 'cleanup; exit 143' TERM
 
-  say "Installing k-mosaic-cli ${TAG} for ${OS}/${ARCH}..."
-  download_file "$ARCHIVE_URL" "${WORK_DIR}/${ARCHIVE}"
   download_file "$SUMS_URL" "${WORK_DIR}/SHA256SUMS"
 
-  EXPECTED_SUM="$(awk -v name="$ARCHIVE" '{sub(/\r$/, ""); if ($2 == name || $2 == "*" name) {print tolower($1); exit}}' "${WORK_DIR}/SHA256SUMS")"
-  if [ -z "$EXPECTED_SUM" ] || ! validate_sha256_hex "$EXPECTED_SUM"; then
-    fail "valid SHA-256 checksum entry for ${ARCHIVE} not found in SHA256SUMS"
+  if [ "$INSTALL_MODE" = "cli" ] || [ "$INSTALL_MODE" = "all" ]; then
+    install_component "k-mosaic-cli" "$CLI_BIN" "$CLI_EXT" "$CLI_ARCHIVE"
   fi
-  ACTUAL_SUM="$(compute_sha256 "${WORK_DIR}/${ARCHIVE}")"
-  if ! validate_sha256_hex "$ACTUAL_SUM"; then
-    fail "failed to compute valid SHA-256 digest for ${ARCHIVE}"
+  if [ "$INSTALL_MODE" = "tui" ] || [ "$INSTALL_MODE" = "all" ]; then
+    install_component "k-mosaic-tui" "k-mosaic-tui" "tar.gz" "$TUI_ARCHIVE"
   fi
-  if [ "$ACTUAL_SUM" != "$EXPECTED_SUM" ]; then
-    fail "SHA-256 checksum mismatch for ${ARCHIVE} (expected ${EXPECTED_SUM}, got ${ACTUAL_SUM})"
-  fi
-  say "Verified SHA-256: ${ACTUAL_SUM}"
-
-  mkdir -p "${WORK_DIR}/extract"
-  if [ "$EXT" = "zip" ]; then
-    need_cmd unzip || fail "unzip is required to extract ${ARCHIVE}"
-    unzip -q -o "${WORK_DIR}/${ARCHIVE}" "${BIN_NAME}" -d "${WORK_DIR}/extract"
-  else
-    need_cmd tar || fail "tar is required to extract ${ARCHIVE}"
-    tar -xzf "${WORK_DIR}/${ARCHIVE}" -C "${WORK_DIR}/extract" "${BIN_NAME}"
-  fi
-
-  if [ ! -f "${WORK_DIR}/extract/${BIN_NAME}" ] || [ -L "${WORK_DIR}/extract/${BIN_NAME}" ]; then
-    fail "expected regular binary ${BIN_NAME} not found inside ${ARCHIVE}"
-  fi
-
-  mkdir -p "$INSTALL_DIR"
-  STAGED_BIN="$(mktemp "${INSTALL_DIR}/.${BIN_NAME}.tmp.XXXXXX")"
-  cat "${WORK_DIR}/extract/${BIN_NAME}" > "$STAGED_BIN"
-  chmod 0755 "$STAGED_BIN"
-  mv -f "$STAGED_BIN" "${INSTALL_DIR}/${BIN_NAME}"
-  STAGED_BIN=""
-
-  say "Installed ${BIN_NAME} to ${INSTALL_DIR}/${BIN_NAME}"
-  "${INSTALL_DIR}/${BIN_NAME}" version || true
 
   case ":${PATH}:" in
     *":${INSTALL_DIR}:"*) ;;

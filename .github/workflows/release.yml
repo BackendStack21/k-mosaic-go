@@ -25,13 +25,17 @@ jobs:
         with:
           go-version: '1.24'
 
-      - name: Check zero external dependencies
+      - name: Check zero external dependencies in core & fsutil parity
         run: |
+          set -eu
           test ! -e go.sum
           ! grep -E '^[[:space:]]*(require|replace)([[:space:]]|\()' go.mod
-          test "$(go list -m all | wc -l)" -eq 1
+          test "$(GOWORK=off go list -m all | wc -l)" -eq 1
+          diff -ru internal/fsutil tui/internal/fsutil
+          ! grep -E '// indirect' tui/go.mod
+          ! grep -E '^[[:space:]]*replace([[:space:]]|\()' tui/go.mod
 
-      - name: Validate install.sh syntax and all 14 target pairs
+      - name: Validate install.sh syntax and all target pairs (CLI + TUI)
         run: |
           set -eu
           sh -n site/install.sh
@@ -45,18 +49,26 @@ jobs:
               KMOSAIC_OS_OVERRIDE="${pair%/*}" KMOSAIC_ARCH_OVERRIDE="${pair#*/}" \
               sh site/install.sh >/dev/null
           done
+          for pair in \
+            Linux/x86_64 Linux/aarch64 Linux/i686 Linux/armv7l Linux/riscv64 Linux/ppc64le Linux/s390x \
+            Darwin/x86_64 Darwin/arm64; do
+            KMOSAIC_DRY_RUN=1 KMOSAIC_VERSION=v3.0.0 \
+              KMOSAIC_OS_OVERRIDE="${pair%/*}" KMOSAIC_ARCH_OVERRIDE="${pair#*/}" \
+              sh site/install.sh --all >/dev/null
+          done
 
-      - name: Vet and test (race + 386 + objdump v1/v3)
+      - name: Vet and test (core race/386/objdump v1+v3 + TUI race/386)
         run: |
-          go vet ./...
-          GOARCH=386 go vet ./...
-          go test -race -count=1 ./...
-          GOARCH=386 go test -count=1 ./...
-          GOAMD64=v1 go test -v -count=1 -run '^(TestParseFuncDisasm|TestObjdumpConstantTimeKernels)$' ./kem/
-          GOAMD64=v3 go test -v -count=1 -run '^(TestParseFuncDisasm|TestObjdumpConstantTimeKernels)$' ./kem/
+          GOWORK=off go vet ./...
+          GOWORK=off GOARCH=386 go vet ./...
+          GOWORK=off go test -race -count=1 ./...
+          GOWORK=off GOARCH=386 go test -count=1 ./...
+          GOWORK=off GOAMD64=v1 go test -v -count=1 -run '^(TestParseFuncDisasm|TestObjdumpConstantTimeKernels)$' ./kem/
+          GOWORK=off GOAMD64=v3 go test -v -count=1 -run '^(TestParseFuncDisasm|TestObjdumpConstantTimeKernels)$' ./kem/
+          make test-tui
 
   publish:
-    name: Build & Publish Multi-Arch Release Binaries
+    name: Build & Publish Multi-Arch Release Binaries (CLI + TUI)
     needs: verify
     runs-on: ubuntu-latest
     permissions:
@@ -83,7 +95,9 @@ jobs:
           esac
           VERSION="${TAG#v}"
           mkdir -p dist
-          TARGETS="
+
+          # 1. Build k-mosaic-cli for all 14 OS/arch targets (zero external deps).
+          CLI_TARGETS="
             linux/amd64/amd64/
             linux/arm64/arm64/
             linux/386/386/
@@ -99,16 +113,16 @@ jobs:
             windows/arm64/arm64/
             windows/386/386/
           "
-          for entry in $TARGETS; do
+          for entry in $CLI_TARGETS; do
             IFS='/' read -r goos goarch pubarch goarm <<EOF
           $entry
           EOF
             bin="k-mosaic-cli"
             [ "$goos" = "windows" ] && bin="k-mosaic-cli.exe"
-            stage="dist/stage_${goos}_${pubarch}"
+            stage="dist/stage_cli_${goos}_${pubarch}"
             mkdir -p "$stage"
-            echo "Building ${goos}/${pubarch} (GOARCH=${goarch}${goarm:+ GOARM=$goarm})..."
-            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" GOARM="$goarm" \
+            echo "Building CLI ${goos}/${pubarch} (GOARCH=${goarch}${goarm:+ GOARM=$goarm})..."
+            GOWORK=off CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" GOARM="$goarm" \
               go build -trimpath -ldflags="-s -w -X main.cliVersion=${VERSION}" \
               -o "${stage}/${bin}" ./cmd/k-mosaic-cli
             cp LICENSE README.md "$stage/"
@@ -119,7 +133,41 @@ jobs:
             fi
             rm -rf "$stage"
           done
-          (cd dist && sha256sum k-mosaic-cli_* > SHA256SUMS && sha256sum -c SHA256SUMS)
+
+          # 2. Build k-mosaic-tui (kTerminalUI) for all 9 Linux/macOS targets via ephemeral GOWORK.
+          ROOT="$(pwd)"
+          WD="$(mktemp -d)"
+          WF="${WD}/go.work"
+          trap 'rm -rf "$WD"' EXIT
+          printf 'go 1.24.0\n\nuse "%s/tui"\n\nreplace github.com/BackendStack21/k-mosaic-go/v3 => "%s"\n' "$ROOT" "$ROOT" > "$WF"
+
+          TUI_TARGETS="
+            linux/amd64/amd64/
+            linux/arm64/arm64/
+            linux/386/386/
+            linux/arm/armv7/7
+            linux/riscv64/riscv64/
+            linux/ppc64le/ppc64le/
+            linux/s390x/s390x/
+            darwin/amd64/amd64/
+            darwin/arm64/arm64/
+          "
+          for entry in $TUI_TARGETS; do
+            IFS='/' read -r goos goarch pubarch goarm <<EOF
+          $entry
+          EOF
+            stage="dist/stage_tui_${goos}_${pubarch}"
+            mkdir -p "$stage"
+            echo "Building TUI ${goos}/${pubarch} (GOARCH=${goarch}${goarm:+ GOARM=$goarm})..."
+            GOWORK="$WF" CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" GOARM="$goarm" \
+              go build -C tui -trimpath -ldflags="-s -w -X main.tuiVersion=${VERSION}" \
+              -o "${ROOT}/${stage}/k-mosaic-tui" ./cmd/k-mosaic-tui
+            cp LICENSE README.md "$stage/"
+            tar -C "$stage" -czf "dist/k-mosaic-tui_${TAG}_${goos}_${pubarch}.tar.gz" k-mosaic-tui LICENSE README.md
+            rm -rf "$stage"
+          done
+
+          (cd dist && sha256sum k-mosaic-cli_* k-mosaic-tui_* > SHA256SUMS && sha256sum -c SHA256SUMS)
           ls -lh dist/
 
       - name: Upload release artifacts (workflow_dispatch dry-run)
@@ -137,13 +185,13 @@ jobs:
         run: |
           set -eu
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/k-mosaic-cli_* dist/SHA256SUMS --clobber
+            gh release upload "$TAG" dist/k-mosaic-cli_* dist/k-mosaic-tui_* dist/SHA256SUMS --clobber
           else
             PRERELEASE_FLAG=""
             case "$TAG" in
               *-*) PRERELEASE_FLAG="--prerelease" ;;
             esac
-            gh release create "$TAG" dist/k-mosaic-cli_* dist/SHA256SUMS \
+            gh release create "$TAG" dist/k-mosaic-cli_* dist/k-mosaic-tui_* dist/SHA256SUMS \
               --title "kMOSAIC ${TAG}" \
               --generate-notes \
               $PRERELEASE_FLAG

@@ -1,0 +1,5 @@
+go test fuzz v1
+[]byte("02210.")
+string("0")
+byte('Þ')
+byte('[')
