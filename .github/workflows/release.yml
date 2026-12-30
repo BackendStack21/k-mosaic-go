@@ -210,13 +210,7 @@ jobs:
           gh release create "$TAG" dist/k-mosaic-cli_* dist/k-mosaic-tui_* dist/SHA256SUMS \
             --title "kMOSAIC ${TAG}" \
             --generate-notes \
-            --notes-start-tag "" \
             $PRERELEASE_FLAG
-          gh release edit "$TAG" --notes "$(gh release view "$TAG" --json body -q .body)
-
-### Authenticity & Provenance Verification
-All release archives and \`SHA256SUMS\` include signed GitHub SLSA Build Provenance attestations:
-\`\`\`sh
-gh attestation verify k-mosaic-cli_${TAG}_<os>_<arch>.tar.gz --repo BackendStack21/k-mosaic-go
-\`\`\`
-"
+          EXISTING_NOTES="$(gh release view "$TAG" --json body -q .body)"
+          EXTRA_NOTES="$(printf '\n\n### Authenticity & Provenance Verification\nAll release archives and `SHA256SUMS` include signed GitHub SLSA Build Provenance attestations:\n```sh\ngh attestation verify k-mosaic-cli_%s_<os>_<arch>.tar.gz --repo BackendStack21/k-mosaic-go\n```\n' "$TAG")"
+          gh release edit "$TAG" --notes "${EXISTING_NOTES}${EXTRA_NOTES}"
