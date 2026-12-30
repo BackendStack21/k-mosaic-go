@@ -2,6 +2,31 @@
   "use strict";
 
   const FLOW_META = {
+    video: {
+      panelTabId: "flow-tab-video",
+      steps: [
+        {
+          pill: "00:00 Intro",
+          time: 0,
+          caption: "38-second walkthrough captured from the real compiled k-mosaic-cli and k-mosaic-tui (first-party kTerminalUI) binaries with synthesized stereo SFX."
+        },
+        {
+          pill: "00:04 Hardened CLI",
+          time: 4.3,
+          caption: "One-line SHA-256 verified install, Category 5 ML-KEM-1024 + HQC-256 keygen (0600 atomic SK), KMOS3-Envelope seal, and 32 B Wire v5 header inspection."
+        },
+        {
+          pill: "00:15 TUI Vault & Open",
+          time: 15.1,
+          caption: "k-mosaic-tui inspects vault.sk reading 16 B only (never the master seed), context-jumps with [o] to auto-pair vault.sk + ledger.kmos, and decrypts in-place."
+        },
+        {
+          pill: "00:24 FIPS Verify & Policy",
+          time: 23.8,
+          caption: "Auto-paired streaming FIPS 204+205 verification (VALID in 6 ms) followed by live suite.Policy enforcement toggling NIST L5 and Finalized FIPS Only."
+        }
+      ]
+    },
     kem: {
       panelTabId: "flow-tab-kem",
       steps: [
@@ -229,6 +254,8 @@
     const stage = document.querySelector(".flow-stage");
     if (!stage) return;
 
+    const videoWrap = document.getElementById("hero-video-wrap");
+    const promoVideo = document.getElementById("hero-promo-video");
     const svgKem = document.getElementById("flow-svg-kem");
     const svgSig = document.getElementById("flow-svg-sig");
     const canvas = document.getElementById("flow-canvas");
@@ -239,30 +266,45 @@
     const playBtn = document.getElementById("flow-toggle-play");
 
     const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let flowMode = "kem";
+    let flowMode = "video";
     let stepIdx = 0;
     let paused = reduceMotion;
     let timerId = null;
 
+    function fmtSec(sec) {
+      const s = Math.max(0, Math.floor(sec || 0));
+      const m = Math.floor(s / 60);
+      const r = s % 60;
+      return String(m).padStart(2, "0") + ":" + String(r).padStart(2, "0");
+    }
+
     function applyFlowState() {
       const meta = FLOW_META[flowMode];
+      const isVideo = flowMode === "video";
       stage.setAttribute("data-active-step", String(stepIdx));
-      stage.classList.toggle("is-paused", paused);
+      stage.classList.toggle("is-paused", !isVideo && paused);
 
+      if (videoWrap) {
+        videoWrap.hidden = !isVideo;
+      }
+      if (canvas) {
+        canvas.classList.toggle("is-video", isVideo);
+        canvas.setAttribute("aria-labelledby", meta.panelTabId);
+      }
+      if (!isVideo && promoVideo && !promoVideo.paused) {
+        promoVideo.pause();
+      }
       if (svgKem && svgSig) {
-        svgKem.hidden = flowMode !== "kem";
-        svgSig.hidden = flowMode !== "sig";
+        svgKem.toggleAttribute("hidden", flowMode !== "kem");
+        svgSig.toggleAttribute("hidden", flowMode !== "sig");
       }
       for (const svg of [svgKem, svgSig]) {
         if (!svg) continue;
-        if (paused && typeof svg.pauseAnimations === "function") {
+        if ((isVideo || paused) && typeof svg.pauseAnimations === "function") {
           svg.pauseAnimations();
-        } else if (!paused && typeof svg.unpauseAnimations === "function") {
+        } else if (!isVideo && !paused && typeof svg.unpauseAnimations === "function") {
           svg.unpauseAnimations();
         }
-      }
-      if (canvas) {
-        canvas.setAttribute("aria-labelledby", meta.panelTabId);
       }
       modeTabs.forEach((btn) => {
         const selected = btn.getAttribute("data-flow-mode") === flowMode;
@@ -274,15 +316,28 @@
         pill.setAttribute("aria-pressed", String(i === stepIdx));
       });
       if (counter) {
-        counter.textContent = "Step " + (stepIdx + 1) + " / 4";
+        if (isVideo) {
+          const cur = promoVideo ? promoVideo.currentTime : 0;
+          const dur = promoVideo && Number.isFinite(promoVideo.duration) && promoVideo.duration > 0 ? promoVideo.duration : 38;
+          counter.textContent = fmtSec(cur) + " / " + fmtSec(dur);
+        } else {
+          counter.textContent = "Step " + (stepIdx + 1) + " / 4";
+        }
       }
       if (caption) {
         caption.textContent = meta.steps[stepIdx].caption;
       }
       if (playBtn) {
-        playBtn.textContent = paused ? "Play" : "Pause";
-        playBtn.setAttribute("aria-pressed", String(paused));
-        playBtn.setAttribute("aria-label", paused ? "Play flow animation" : "Pause flow animation");
+        if (isVideo) {
+          const playing = Boolean(promoVideo && !promoVideo.paused && !promoVideo.ended);
+          playBtn.textContent = playing ? "Pause" : "Play";
+          playBtn.setAttribute("aria-pressed", String(playing));
+          playBtn.setAttribute("aria-label", playing ? "Pause promo video" : "Play promo video");
+        } else {
+          playBtn.textContent = paused ? "Play" : "Pause";
+          playBtn.setAttribute("aria-pressed", String(paused));
+          playBtn.setAttribute("aria-label", paused ? "Play flow animation" : "Pause flow animation");
+        }
       }
     }
 
@@ -291,7 +346,7 @@
         window.clearInterval(timerId);
         timerId = null;
       }
-      if (!paused) {
+      if (flowMode !== "video" && !paused) {
         timerId = window.setInterval(() => {
           stepIdx = (stepIdx + 1) % 4;
           applyFlowState();
@@ -300,6 +355,7 @@
     }
 
     function setMode(mode, moveFocus) {
+      if (!FLOW_META[mode]) return;
       flowMode = mode;
       stepIdx = 0;
       applyFlowState();
@@ -314,17 +370,27 @@
       btn.addEventListener("click", () => setMode(btn.getAttribute("data-flow-mode"), false));
       btn.addEventListener("keydown", (ev) => {
         const idx = modeTabs.indexOf(btn);
-        if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") {
+        let nextIdx = -1;
+        if (ev.key === "ArrowRight") nextIdx = (idx + 1) % modeTabs.length;
+        else if (ev.key === "ArrowLeft") nextIdx = (idx - 1 + modeTabs.length) % modeTabs.length;
+        else if (ev.key === "Home") nextIdx = 0;
+        else if (ev.key === "End") nextIdx = modeTabs.length - 1;
+        if (nextIdx >= 0) {
           ev.preventDefault();
-          const next = modeTabs[(idx + 1) % modeTabs.length];
-          setMode(next.getAttribute("data-flow-mode"), true);
+          setMode(modeTabs[nextIdx].getAttribute("data-flow-mode"), true);
         }
       });
     });
 
     stepPills.forEach((pill) => {
       pill.addEventListener("click", () => {
-        stepIdx = Number(pill.getAttribute("data-flow-step")) || 0;
+        const target = Number(pill.getAttribute("data-flow-step")) || 0;
+        stepIdx = target;
+        if (flowMode === "video" && promoVideo) {
+          const t = FLOW_META.video.steps[target].time || 0;
+          promoVideo.currentTime = t;
+          promoVideo.play().catch(() => {});
+        }
         applyFlowState();
         restartTimer();
       });
@@ -332,10 +398,38 @@
 
     if (playBtn) {
       playBtn.addEventListener("click", () => {
+        if (flowMode === "video" && promoVideo) {
+          if (promoVideo.paused || promoVideo.ended) {
+            promoVideo.play().catch(() => {});
+          } else {
+            promoVideo.pause();
+          }
+          applyFlowState();
+          return;
+        }
         paused = !paused;
         applyFlowState();
         restartTimer();
       });
+    }
+
+    if (promoVideo) {
+      const syncVideo = () => {
+        if (flowMode !== "video") return;
+        const t = promoVideo.currentTime || 0;
+        const steps = FLOW_META.video.steps;
+        let idx = 0;
+        for (let i = 0; i < steps.length; i++) {
+          if (t >= steps[i].time - 0.15) idx = i;
+        }
+        stepIdx = idx;
+        applyFlowState();
+      };
+      promoVideo.addEventListener("timeupdate", syncVideo);
+      promoVideo.addEventListener("play", syncVideo);
+      promoVideo.addEventListener("pause", syncVideo);
+      promoVideo.addEventListener("ended", syncVideo);
+      promoVideo.addEventListener("loadedmetadata", syncVideo);
     }
 
     applyFlowState();
@@ -572,6 +666,11 @@
     const installMetaEl = document.getElementById("install-meta");
     const installTabs = Array.from(document.querySelectorAll("[data-install-mode]"));
     const installModes = {
+      all: {
+        cmd: "curl -fsSL https://k-mosaic.21no.de/install.sh | sh -s -- --all",
+        meta: "Linux \u00B7 macOS (CLI + kTerminalUI TUI, SHA-256 verified)",
+        tabId: "install-tab-all"
+      },
       cli: {
         cmd: "curl -fsSL https://k-mosaic.21no.de/install.sh | sh",
         meta: "Linux \u00B7 macOS \u00B7 FreeBSD \u00B7 Windows (14 targets, SHA-256 verified)",
@@ -583,7 +682,7 @@
         tabId: "install-tab-go"
       }
     };
-    let activeInstallMode = "cli";
+    let activeInstallMode = "all";
 
     function setInstallMode(mode, moveFocus) {
       const cfg = installModes[mode];

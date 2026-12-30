@@ -319,6 +319,34 @@ body {
   overflow-x: auto;
 }
 
+.flow-canvas.is-video {
+  padding: 14px;
+  overflow-x: hidden;
+}
+
+.hero-video-wrap {
+  position: relative;
+  width: 100%;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  background: #04070d;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45);
+}
+
+.hero-video-wrap[hidden] {
+  display: none;
+}
+
+.hero-video {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  aspect-ratio: 16 / 9;
+  height: auto;
+  background: #04070d;
+}
+
 .flow-svg {
   width: 100%;
   min-width: 680px;

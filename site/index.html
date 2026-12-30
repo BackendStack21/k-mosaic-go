@@ -6,7 +6,7 @@
   <title>kMOSAIC v3 — Post-Quantum Entangled Composite Cryptography for Go</title>
   <meta name="description" content="Pure-Go 1.24+, zero-external-dependency post-quantum composite cryptography library and CLI. Strictly orthogonal 2-way KEM and finalized NIST FIPS signature suites engineered for 2026 cryptanalytic realities.">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://assets.21no.de; font-src 'self' https://assets.21no.de; img-src 'self' data:; base-uri 'none'; form-action 'none';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://assets.21no.de; font-src 'self' https://assets.21no.de; img-src 'self' data:; media-src 'self'; base-uri 'none'; form-action 'none';">
   <meta name="theme-color" content="#04070d">
   <link rel="canonical" href="https://k-mosaic.21no.de/">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
@@ -75,25 +75,29 @@
           <a class="btn btn-secondary" href="install.sh">View install.sh</a>
         </div>
 
-        <div class="hero-install panel" role="region" aria-label="Install kMOSAIC v3 CLI or Go library">
+        <div class="hero-install panel" role="region" aria-label="Install kMOSAIC v3 CLI, TUI, or Go library">
           <div class="install-head">
             <div class="install-tabs" role="tablist" aria-label="Installation method">
-              <button type="button" class="install-tab" role="tab" id="install-tab-cli" aria-controls="install-cmd-text" aria-selected="true" tabindex="0" data-install-mode="cli">CLI Binary (Auto OS/Arch)</button>
+              <button type="button" class="install-tab" role="tab" id="install-tab-all" aria-controls="install-cmd-text" aria-selected="true" tabindex="0" data-install-mode="all">CLI + TUI (--all)</button>
+              <button type="button" class="install-tab" role="tab" id="install-tab-cli" aria-controls="install-cmd-text" aria-selected="false" tabindex="-1" data-install-mode="cli">CLI Only</button>
               <button type="button" class="install-tab" role="tab" id="install-tab-go" aria-controls="install-cmd-text" aria-selected="false" tabindex="-1" data-install-mode="go">Go 1.24+ Library</button>
             </div>
-            <span class="install-meta" id="install-meta">Linux &middot; macOS &middot; FreeBSD &middot; Windows (14 targets, SHA-256 verified)</span>
+            <span class="install-meta" id="install-meta">Linux &middot; macOS (CLI + kTerminalUI TUI, SHA-256 verified)</span>
           </div>
           <div class="install-body">
-            <code class="install-cmd" id="install-cmd-text" role="tabpanel" aria-labelledby="install-tab-cli" tabindex="0">curl -fsSL https://k-mosaic.21no.de/install.sh | sh</code>
+            <code class="install-cmd" id="install-cmd-text" role="tabpanel" aria-labelledby="install-tab-all" tabindex="0">curl -fsSL https://k-mosaic.21no.de/install.sh | sh -s -- --all</code>
             <button type="button" class="copy-mini" id="copy-install-cmd" aria-label="Copy install command">Copy</button>
           </div>
         </div>
 
-        <!-- Interactive Animated Hero Flow Stage -->
-        <div class="flow-stage panel panel-glow" role="region" aria-label="Interactive cryptographic flow animation">
+        <!-- Interactive Hero Stage: 38s CLI + TUI Promo Video & Animated Flow Diagrams -->
+        <div class="flow-stage panel panel-glow" role="region" aria-label="kMOSAIC v3 promo video and interactive cryptographic flows">
           <div class="flow-stage-head">
-            <div class="flow-mode-tabs" role="tablist" aria-label="Select cryptographic flow">
-              <button type="button" class="flow-mode-btn" role="tab" id="flow-tab-kem" aria-controls="flow-canvas" aria-selected="true" tabindex="0" data-flow-mode="kem">
+            <div class="flow-mode-tabs" role="tablist" aria-label="Select hero showcase view">
+              <button type="button" class="flow-mode-btn" role="tab" id="flow-tab-video" aria-controls="flow-canvas" aria-selected="true" tabindex="0" data-flow-mode="video">
+                CLI + TUI Demo (38s)
+              </button>
+              <button type="button" class="flow-mode-btn" role="tab" id="flow-tab-kem" aria-controls="flow-canvas" aria-selected="false" tabindex="-1" data-flow-mode="kem">
                 KEM &amp; Envelope (D-SKEM)
               </button>
               <button type="button" class="flow-mode-btn" role="tab" id="flow-tab-sig" aria-controls="flow-canvas" aria-selected="false" tabindex="-1" data-flow-mode="sig">
@@ -101,14 +105,30 @@
               </button>
             </div>
             <div class="flow-controls">
-              <span class="flow-step-counter" id="flow-step-counter">Step 1 / 4</span>
-              <button type="button" class="flow-ctrl-btn" id="flow-toggle-play" aria-pressed="false" aria-label="Pause flow animation">Pause</button>
+              <span class="flow-step-counter" id="flow-step-counter">00:00 / 00:38</span>
+              <button type="button" class="flow-ctrl-btn" id="flow-toggle-play" aria-pressed="false" aria-label="Play promo video">Play</button>
             </div>
           </div>
 
-          <div class="flow-canvas" id="flow-canvas" role="tabpanel" aria-labelledby="flow-tab-kem">
+          <div class="flow-canvas is-video" id="flow-canvas" role="tabpanel" aria-labelledby="flow-tab-video">
+            <!-- 38s CLI + TUI Promo Video -->
+            <div class="hero-video-wrap" id="hero-video-wrap">
+              <video
+                class="hero-video"
+                id="hero-promo-video"
+                controls
+                playsinline
+                preload="metadata"
+                poster="media/kmosaic-v3-promo-poster.jpg"
+                aria-label="38-second kMOSAIC v3 CLI and kTerminalUI TUI promo video with sound effects"
+              >
+                <source src="media/kmosaic-v3-promo.mp4" type="video/mp4">
+                Your browser does not support embedded MP4 playback. <a href="media/kmosaic-v3-promo.mp4">Download the 38s promo video</a>.
+              </video>
+            </div>
+
             <!-- D-SKEM Animated SVG -->
-            <svg class="flow-svg" id="flow-svg-kem" viewBox="0 0 920 278" role="img" aria-label="Animated D-SKEM and KMOS3-Envelope cryptographic flow">
+            <svg class="flow-svg" id="flow-svg-kem" viewBox="0 0 920 278" role="img" aria-label="Animated D-SKEM and KMOS3-Envelope cryptographic flow" hidden>
               <defs>
                 <linearGradient id="kmos-grad-cyan" x1="0" y1="0" x2="1" y2="0">
                   <stop offset="0%" stop-color="#22d3ee"/>
@@ -313,14 +333,14 @@
 
           <!-- Interactive step scrubber & live narration -->
           <div class="flow-footer">
-            <div class="flow-steps-bar" role="group" aria-label="Jump to flow step">
-              <button type="button" class="flow-step-pill" data-flow-step="0" aria-pressed="true">1. Gate</button>
-              <button type="button" class="flow-step-pill" data-flow-step="1" aria-pressed="false">2. Orthogonal Legs</button>
-              <button type="button" class="flow-step-pill" data-flow-step="2" aria-pressed="false">3. Dual-Hash Combiner</button>
-              <button type="button" class="flow-step-pill" data-flow-step="3" aria-pressed="false">4. Commit / Verify</button>
+            <div class="flow-steps-bar" role="group" aria-label="Jump to demo chapter or flow step">
+              <button type="button" class="flow-step-pill" data-flow-step="0" aria-pressed="true">00:00 Intro</button>
+              <button type="button" class="flow-step-pill" data-flow-step="1" aria-pressed="false">00:04 Hardened CLI</button>
+              <button type="button" class="flow-step-pill" data-flow-step="2" aria-pressed="false">00:15 TUI Vault &amp; Open</button>
+              <button type="button" class="flow-step-pill" data-flow-step="3" aria-pressed="false">00:24 FIPS Verify &amp; Policy</button>
             </div>
             <p class="flow-caption" id="flow-caption">
-              Wire Format v5 validates magic bytes, SuiteID against suite.Policy, exact length, and zero HQC padding bits before touching any secret key.
+              38-second walkthrough captured from the real compiled k-mosaic-cli and k-mosaic-tui (first-party kTerminalUI) binaries with synthesized stereo SFX.
             </p>
           </div>
         </div>
