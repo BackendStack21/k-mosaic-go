@@ -25,7 +25,7 @@ import (
 )
 
 // cliVersion is overridden at release build time via -ldflags "-X main.cliVersion=...".
-var cliVersion = "3.0.0"
+var cliVersion = "3.0.1"
 
 const (
 	maxFixedObjSize    = 64 * 1024         // All fixed Wire v5 PK/CT/Sig objects are <= 54,691 B

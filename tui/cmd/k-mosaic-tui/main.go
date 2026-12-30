@@ -17,7 +17,7 @@ import (
 )
 
 // tuiVersion is overridden at release build time via -ldflags "-X main.tuiVersion=...".
-var tuiVersion = "3.0.0"
+var tuiVersion = "3.0.1"
 
 func main() {
 	if len(os.Args) > 1 && (os.Args[1] == "version" || os.Args[1] == "-v" || os.Args[1] == "--version") {
