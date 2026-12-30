@@ -1,0 +1,122 @@
+# kMOSAIC v3
+
+> Pure-Go 1.24+, zero-external-dependency post-quantum composite cryptography library, hardened CLI (`k-mosaic-cli`), and interactive TUI (`k-mosaic-tui`, built on first-party `kTerminalUI`). Pairs strictly orthogonal post-quantum primitives inside Wire Format v5 at a NIST Category 3 & 5 security floor.
+
+Import path: `github.com/BackendStack21/k-mosaic-go/v3`
+Website: `https://k-mosaic.21no.de/`
+License: MIT
+
+## Install
+
+```sh
+# Go 1.24+ library (zero external dependencies)
+go get github.com/BackendStack21/k-mosaic-go/v3
+
+# Prebuilt CLI + TUI (auto-detects OS/arch, SHA-256 integrity-checked)
+curl -fsSL https://k-mosaic.21no.de/install.sh | sh -s -- --all
+
+# CLI only (14 OS/arch targets across Linux, macOS, FreeBSD, Windows)
+curl -fsSL https://k-mosaic.21no.de/install.sh | sh
+
+# Optional GitHub SLSA provenance verification (requires gh CLI)
+curl -fsSL https://k-mosaic.21no.de/install.sh | sh -s -- --all --verify-attestation
+```
+
+## Rules for Writing Go Code with kMOSAIC v3
+
+- Always import the v3 major module path (`github.com/BackendStack21/k-mosaic-go/v3/suite`, `/kem`, `/sign`, `/wire`).
+- The core module has zero external dependencies (`go.sum` does not exist). Do not introduce third-party crypto packages.
+- Always `defer dk.Close()` on `*kem.DecapsKey` and `defer sk.Close()` on `*sign.SignKey` to zeroize expanded secret buffers and master seeds (Go's stdlib `crypto/mlkem` internal state and `crypto/aes` key schedules are runtime-managed).
+- Use `kem.DefaultSuite` (`suite.KEM_L5_STD`: ML-KEM-1024 + HQC-256) for general encryption, `suite.KEM_L5_NOSTRUCT` (FrodoKEM-1344-AES + HQC-256) when zero structured cyclotomic lattices are required, and `sign.DefaultSuite` (`suite.SIG_L5_FIPS`: ML-DSA-87 + SLH-DSA-SHA2-256f) for 100% finalized NIST FIPS 204 + 205 signatures.
+- Enforce crypto-agility policies at both key-load and operation time using `*WithPolicy` functions (`kem.SealWithPolicy`, `kem.OpenWithPolicy`, `kem.EncapsulateWithPolicy`, `kem.DecapsulateWithPolicy`, `sign.SignWithPolicy`, `sign.VerifyWithPolicy`, `sign.SignStreamWithPolicy`, `sign.VerifyStreamErrWithPolicy`).
+- For large files or streams, use `sign.SignStream` and `sign.VerifyStreamErr` (single-pass `SHA-512 || SHA3-512`, constant memory). Prefer `VerifyStreamErr` over `VerifyStream` when you need to distinguish I/O or policy errors from cryptographic rejection.
+- Never auto-select verification public keys from untrusted directories; always pass an explicitly trusted `*sign.VerifyKey` (or pinned public key file).
+- Inspect untrusted files with `wire.InspectHeaderAndSize` (reads only the first 16 B, or 32 B for envelopes) before allocating buffers or touching secrets.
+- Every secret key file on disk is a fixed 208-byte Wire Format v5 seed blob (`Header[16] || MasterSeed[64] || DualHash(pk)[128]`). Store with owner-only permissions (`0600` on Unix, owner-only protected DACL on Windows).
+
+## Complete Go Example
+
+```go
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"log"
+
+	"github.com/BackendStack21/k-mosaic-go/v3/kem"
+	"github.com/BackendStack21/k-mosaic-go/v3/sign"
+	"github.com/BackendStack21/k-mosaic-go/v3/suite"
+)
+
+func main() {
+	// 1. Key-committing hybrid PQ encryption (ML-KEM-1024 + HQC-256 -> D-SKEM -> AES-256-GCM + CTX)
+	ek, dk, err := kem.GenerateKey(suite.KEM_L5_STD)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer dk.Close()
+
+	aad := []byte("tenant=prod;v=1")
+	env, err := kem.Seal(ek, []byte("top-secret payload"), aad)
+	if err != nil {
+		log.Fatal(err)
+	}
+	plain, err := kem.Open(dk, env, aad)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	// 2. Finalized NIST FIPS 204+205 chained streaming signature (ML-DSA-87 -> SLH-DSA-SHA2-256f)
+	policy := suite.Policy{MinCategory: 5, FinalizedOnly: true}
+	vk, sk, err := sign.GenerateKeyWithPolicy(suite.SIG_L5_FIPS, policy)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer sk.Close()
+
+	ctx := []byte("release-v3")
+	sig, err := sign.SignStreamWithPolicy(sk, bytes.NewReader(plain), ctx, policy)
+	if err != nil {
+		log.Fatal(err)
+	}
+	ok, err := sign.VerifyStreamErrWithPolicy(vk, bytes.NewReader(plain), ctx, sig, policy)
+	if err != nil || !ok {
+		log.Fatalf("verification failed: ok=%v err=%v", ok, err)
+	}
+	fmt.Printf("decrypted=%q verified=%v\n", plain, ok)
+}
+```
+
+## Registered Cipher Suites (Wire Format v5)
+
+| SuiteID | Name | Cat | Status | Orthogonal Legs | PK | CT / Sig | SK |
+|---|---|---|---|---|---|---|---|
+| `0x0101` | `KMOS3-KEM-L3-FAST` | L3 | pre-fips-pinned | ML-KEM-768 + HQC-192 (v2024-02-23) | 5,722 B | 10,082 B | 208 B |
+| `0x0102` | `KMOS3-KEM-L5-STD` | L5 | pre-fips-pinned | ML-KEM-1024 + HQC-256 (v2024-02-23) | 8,829 B | 16,005 B | 208 B |
+| `0x0103` | `KMOS3-KEM-L5-NOSTRUCT` | L5 | pre-fips-pinned | FrodoKEM-1344-AES + HQC-256 (v2024-02-23) | 28,781 B | 36,133 B | 208 B |
+| `0x0201` | `KMOS3-SIG-L3-FIPS` | L3 | finalized | ML-DSA-65 (SHAKE) -> SLH-DSA-SHA2-192f (SHA-2) | 2,016 B | 39,165 B | 208 B |
+| `0x0202` | `KMOS3-SIG-L5-FIPS` | L5 | finalized | ML-DSA-87 (SHAKE) -> SLH-DSA-SHA2-256f (SHA-2) | 2,672 B | 54,691 B | 208 B |
+| `0x0203` | `KMOS3-SIG-L3-SMALL` | L3 | finalized | ML-DSA-65 (SHAKE) -> SLH-DSA-SHA2-192s (SHA-2) | 2,016 B | 19,709 B | 208 B |
+
+## CLI & TUI Quick Reference
+
+- `k-mosaic-cli keygen -type kem|sig -suite <name> -pk <file> -sk <file> [-force]`
+- `k-mosaic-cli seal -pk <file> -in <file> -out <file> [-aad <str>|-aad-file <file>]`
+- `k-mosaic-cli open -sk <file> -in <file> -out <file> [-aad <str>|-aad-file <file>] [-max-size <bytes>]`
+- `k-mosaic-cli encaps -pk <file> -ct <file> -ss <file>` / `decaps -sk <file> -ct <file> -ss <file>`
+- `k-mosaic-cli sign -sk <file> -in <file> -sig <file> [-ctx <str>|-ctx-file <file>]`
+- `k-mosaic-cli verify -pk <file> -in <file> -sig <file> [-ctx <str>|-ctx-file <file>]` (prints trusted key SHA-256 fingerprint)
+- `k-mosaic-cli inspect <file>` (reads 16 B / 32 B header only, never touches secrets)
+- `k-mosaic-cli suites` / `k-mosaic-cli version`
+- `k-mosaic-tui [dir]` — interactive 5-tab terminal UI (`1:Vault`, `2:Keygen`, `3:Envelope`, `4:Sign`, `5:Suites`) with zero secret persistence and explicit verification key selection.
+
+## Docs
+
+- [Full plain-text API & Wire v5 reference](https://k-mosaic.21no.de/llms-full.txt): complete exported Go API signatures, wire layouts, combiner math, and security guarantees
+- [RFC v3.0 (Wire Format v5 Specification)](https://github.com/BackendStack21/k-mosaic-go/blob/main/docs/RFC_V3.md): normative protocol spec for D-SKEM, KMOS3-Envelope (CMT-4), and TE-SIG
+- [Security Assessment](https://github.com/BackendStack21/k-mosaic-go/blob/main/SECURITY_ASSESSMENT.md): threat model, 175 KATs (NIST ACVP, ISO, PQClean), objdump CT verification, Dudect timing gates, and fuzzing posture
+- [Benchmark Report](https://github.com/BackendStack21/k-mosaic-go/blob/main/BenchmarkReport.md): 1-core and 4-core latency & memory benchmarks across all 6 suites
+- [CLI & TUI Manual](https://github.com/BackendStack21/k-mosaic-go/blob/main/CLI.md): complete CLI flags, exit codes, and TUI workflows
+- [Installer Script](https://k-mosaic.21no.de/install.sh): POSIX shell installer supporting `--cli`, `--tui`, `--all`, and `--verify-attestation`
+- [GitHub Repository](https://github.com/BackendStack21/k-mosaic-go): source code, releases, and SLSA build provenance attestations

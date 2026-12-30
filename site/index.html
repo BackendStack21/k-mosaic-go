@@ -4,27 +4,47 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>kMOSAIC v3 — Post-Quantum Entangled Composite Cryptography for Go</title>
-  <meta name="description" content="Pure-Go 1.24+, zero-external-dependency post-quantum composite cryptography library and CLI. Strictly orthogonal 2-way KEM and finalized NIST FIPS signature suites engineered for 2026 cryptanalytic realities.">
+  <meta name="description" content="Pure-Go 1.24+, zero-external-dependency post-quantum composite cryptography library, CLI, and kTerminalUI TUI. Strictly orthogonal Category 3 &amp; 5 KEMs (ML-KEM / FrodoKEM + HQC), key-committing envelopes, and 100% finalized NIST FIPS 204+205 signatures.">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+  <meta name="author" content="21no.de">
+  <meta name="keywords" content="post-quantum cryptography, Go, Golang, ML-KEM, FIPS 203, ML-DSA, FIPS 204, SLH-DSA, FIPS 205, HQC, FrodoKEM, hybrid KEM, composite signatures, kMOSAIC, D-SKEM, TE-SIG, zero dependency">
+  <meta name="color-scheme" content="dark">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://assets.21no.de; font-src 'self' https://assets.21no.de; img-src 'self' data:; media-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' https://assets.21no.de; font-src 'self' https://assets.21no.de; img-src 'self' data:; media-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none';">
   <meta name="theme-color" content="#04070d">
   <link rel="canonical" href="https://k-mosaic.21no.de/">
+  <link rel="manifest" href="site.webmanifest">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" href="favicon-64.png" sizes="64x64">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" sizes="180x180">
+  <link rel="alternate" type="text/plain" title="LLMs.txt" href="https://k-mosaic.21no.de/llms.txt">
 
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="kMOSAIC v3 — 21no.de">
+  <meta property="og:locale" content="en_US">
   <meta property="og:url" content="https://k-mosaic.21no.de/">
-  <meta property="og:title" content="kMOSAIC v3 — Post-Quantum Entangled Composite Cryptography">
-  <meta property="og:description" content="Pure Go 1.24+, zero external dependencies. 6 strictly orthogonal Category 3 &amp; 5 post-quantum KEM and FIPS signature suites verified against NIST ACVP, ISO, and PQClean KATs.">
-  <meta property="og:image" content="https://k-mosaic.21no.de/media/kmosaic-v3-promo-poster.jpg">
-  <meta property="og:image:type" content="image/jpeg">
-  <meta property="og:image:width" content="1280">
-  <meta property="og:image:height" content="720">
-  <meta property="og:image:alt" content="kMOSAIC v3 — Post-Quantum Entangled Composite Cryptography for Go">
+  <meta property="og:title" content="kMOSAIC v3 — Orthogonal Post-Quantum Cryptography in Pure Go">
+  <meta property="og:description" content="Pure Go 1.24+, zero external dependencies. 6 strictly orthogonal Category 3 &amp; 5 KEM and finalized FIPS 204+205 signature suites verified against 175 NIST ACVP, ISO, and PQClean KATs, plus CLI &amp; kTerminalUI TUI.">
+  <meta property="og:image" content="https://k-mosaic.21no.de/og.png">
+  <meta property="og:image:secure_url" content="https://k-mosaic.21no.de/og.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="kMOSAIC v3 — Orthogonal post-quantum cryptography in pure Go: ML-KEM/FrodoKEM + HQC, ML-DSA + SLH-DSA-SHA2, zero external dependencies, CLI and kTerminalUI TUI.">
+  <meta property="og:video" content="https://k-mosaic.21no.de/media/kmosaic-v3-promo.mp4">
+  <meta property="og:video:type" content="video/mp4">
+  <meta property="og:video:width" content="1920">
+  <meta property="og:video:height" content="1080">
+
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="kMOSAIC v3 — Post-Quantum Entangled Composite Cryptography">
-  <meta name="twitter:description" content="Strictly orthogonal post-quantum KEMs (D-SKEM), key-committing envelopes, and 100% finalized FIPS 204+205 entangled signatures in pure Go.">
-  <meta name="twitter:image" content="https://k-mosaic.21no.de/media/kmosaic-v3-promo-poster.jpg">
+  <meta name="twitter:site" content="@TwentyOneNode">
+  <meta name="twitter:title" content="kMOSAIC v3 — Orthogonal Post-Quantum Cryptography in Pure Go">
+  <meta name="twitter:description" content="Zero external dependencies. Strictly orthogonal Category 3 &amp; 5 KEMs (D-SKEM), CMT-4 key-committing envelopes, 100% finalized FIPS 204+205 signatures (TE-SIG), hardened CLI &amp; TUI.">
+  <meta name="twitter:image" content="https://k-mosaic.21no.de/og.png">
+  <meta name="twitter:image:alt" content="kMOSAIC v3 — Orthogonal post-quantum cryptography in pure Go with zero external dependencies.">
+
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"SoftwareSourceCode","@id":"https://k-mosaic.21no.de/#software","name":"kMOSAIC v3","alternateName":"k-mosaic-go","description":"Pure-Go 1.24+, zero-external-dependency post-quantum composite cryptography library, hardened CLI (k-mosaic-cli), and interactive kTerminalUI TUI (k-mosaic-tui) implementing Wire Format v5 orthogonal KEMs (D-SKEM), CMT-4 key-committing envelopes, and finalized NIST FIPS 204+205 chained signatures (TE-SIG).","url":"https://k-mosaic.21no.de/","image":"https://k-mosaic.21no.de/og.png","codeRepository":"https://github.com/BackendStack21/k-mosaic-go","programmingLanguage":"Go","runtimePlatform":"Go 1.24+","softwareVersion":"3.0.1","license":"https://opensource.org/licenses/MIT","author":{"@type":"Organization","@id":"https://21no.de/#org","name":"21no.de","url":"https://21no.de/"},"publisher":{"@id":"https://21no.de/#org"}},{"@type":"SoftwareApplication","name":"k-mosaic-cli & k-mosaic-tui","applicationCategory":"SecurityApplication","applicationSubCategory":"Post-Quantum Cryptography","operatingSystem":"Linux, macOS, FreeBSD, Windows","softwareVersion":"3.0.1","url":"https://k-mosaic.21no.de/","downloadUrl":"https://github.com/BackendStack21/k-mosaic-go/releases/latest","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"publisher":{"@id":"https://21no.de/#org"}},{"@type":"VideoObject","name":"kMOSAIC v3 CLI and kTerminalUI TUI Demo","description":"40-second walkthrough of k-mosaic-cli and k-mosaic-tui v3.0.1 demonstrating Category 5 keygen, KMOS3-Envelope seal/open, explicit-key FIPS 204+205 verification with SHA-256 fingerprint, and live suite.Policy enforcement.","thumbnailUrl":"https://k-mosaic.21no.de/media/kmosaic-v3-promo-poster.jpg","contentUrl":"https://k-mosaic.21no.de/media/kmosaic-v3-promo.mp4","uploadDate":"2026-12-30","duration":"PT40S","publisher":{"@id":"https://21no.de/#org"}}]}</script>
 
   <!-- 21no.de Central CDN — Fonts & Signal/Blueprint Design System -->
   <link rel="stylesheet" href="https://assets.21no.de/fonts/fonts.css">
@@ -820,6 +840,7 @@ if err != nil {
         <a href="https://github.com/BackendStack21/k-mosaic-go/blob/main/SECURITY_ASSESSMENT.md" rel="noopener noreferrer">Security Assessment</a>
         <a href="https://github.com/BackendStack21/k-mosaic-go/blob/main/BenchmarkReport.md" rel="noopener noreferrer">Benchmarks</a>
         <a href="https://github.com/BackendStack21/k-mosaic-go/blob/main/CLI.md" rel="noopener noreferrer">CLI Docs</a>
+        <a href="llms.txt">llms.txt</a>
       </div>
       <p>
         <strong>kMOSAIC v3</strong> &middot; <a href="https://k-mosaic.21no.de/">k-mosaic.21no.de</a> &middot; Built at <a href="https://21no.de/" rel="noopener noreferrer">21no.de</a> &middot; MIT License

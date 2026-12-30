@@ -79,7 +79,7 @@ check-site:
 	sh site/install.sh --dry-run
 	sh site/install.sh --tui --dry-run
 	node --check site/app.js
-	node -e 'const fs=require("fs"); const cfg=JSON.parse(fs.readFileSync("wrangler.jsonc","utf8").replace(/^\s*\/\/.*$$/gm,"")); if(cfg.assets?.directory!=="./site") throw new Error("wrangler.jsonc must publish ./site"); if(!fs.existsSync("site/_headers")) throw new Error("missing site/_headers"); if(fs.existsSync("site/CNAME")) throw new Error("unexpected GitHub Pages site/CNAME");'
+	node -e 'const fs=require("fs"); const cfg=JSON.parse(fs.readFileSync("wrangler.jsonc","utf8").replace(/^\s*\/\/.*$$/gm,"")); if(cfg.assets?.directory!=="./site") throw new Error("wrangler.jsonc must publish ./site"); for(const f of ["site/_headers","site/llms.txt","site/llms-full.txt","site/og.png","site/favicon.svg","site/favicon.ico","site/favicon-64.png","site/apple-touch-icon.png","site/icon-512.png","site/site.webmanifest"]){ if(!fs.existsSync(f)) throw new Error("missing "+f); } JSON.parse(fs.readFileSync("site/site.webmanifest","utf8")); const html=fs.readFileSync("site/index.html","utf8"); const m=html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/); if(!m) throw new Error("missing JSON-LD"); JSON.parse(m[1]); if(fs.existsSync("site/CNAME")) throw new Error("unexpected GitHub Pages site/CNAME");'
 
 cross-build:
 	@for entry in \
