@@ -110,13 +110,19 @@ func TestCLIEndToEnd(t *testing.T) {
 		t.Fatal("verify succeeded with wrong context")
 	}
 
-	// Help flags on subcommands MUST exit 0 (not 1).
-	for _, cmd := range []string{"suites", "keygen", "encaps", "decaps", "seal", "open", "sign", "verify", "inspect"} {
+	// Help flags on non-verify subcommands exit 0; verify -h MUST exit 2 (A-8)
+	// so shell scripts never mistake help output for a valid signature.
+	for _, cmd := range []string{"suites", "keygen", "encaps", "decaps", "seal", "open", "sign", "inspect"} {
 		out.Reset()
 		errBuf.Reset()
 		if code := run([]string{cmd, "-h"}, &out, &errBuf); code != 0 {
 			t.Fatalf("%s -h exited %d, want 0 (stderr=%s)", cmd, code, errBuf.String())
 		}
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"verify", "-pk", sigPK, "-in", msgPath, "-sig", sigFile, "-h"}, &out, &errBuf); code != 2 {
+		t.Fatalf("verify ... -h exited %d, want 2 (A-8)", code)
 	}
 
 	// Invalid -min-cat MUST exit 2 (usage error).
@@ -242,5 +248,86 @@ func TestCLIEndToEnd(t *testing.T) {
 	errBuf.Reset()
 	if code := run([]string{"version"}, &out, &errBuf); code != 0 || !strings.Contains(out.String(), cliVersion) {
 		t.Fatalf("version failed: code=%d stdout=%q stderr=%q", code, out.String(), errBuf.String())
+	}
+}
+
+func TestCLISecurityRegressions(t *testing.T) {
+	dir := t.TempDir()
+	var out, errBuf bytes.Buffer
+
+	// A-5: keygen -force with a bad -pk path (existing directory) MUST NOT overwrite or delete an existing -sk.
+	origSK := filepath.Join(dir, "existing.sk")
+	origPK := filepath.Join(dir, "existing.pk")
+	if code := run([]string{"keygen", "-type", "kem", "-suite", "KMOS3-KEM-L3-FAST", "-pk", origPK, "-sk", origSK}, &out, &errBuf); code != 0 {
+		t.Fatalf("initial keygen failed: %s", errBuf.String())
+	}
+	origSKBytes, err := os.ReadFile(origSK)
+	if err != nil {
+		t.Fatal(err)
+	}
+	badPKDir := filepath.Join(dir, "pk-is-a-dir")
+	if err := os.Mkdir(badPKDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"keygen", "-type", "kem", "-suite", "KMOS3-KEM-L3-FAST", "-pk", badPKDir, "-sk", origSK, "-force"}, &out, &errBuf); code == 0 {
+		t.Fatal("keygen -force succeeded when -pk is a directory")
+	}
+	afterSKBytes, err := os.ReadFile(origSK)
+	if err != nil {
+		t.Fatalf("A-5 regression: existing secret key was deleted: %v", err)
+	}
+	if !bytes.Equal(origSKBytes, afterSKBytes) {
+		t.Fatal("A-5 regression: existing secret key was overwritten despite failed -pk write")
+	}
+
+	// A-6: Terminal escape sequences in paths/errors MUST be stripped (no raw ESC 0x1b).
+	evilPath := filepath.Join(dir, "evil\x1b]52;c;ZGF0YQ==\x07.bin")
+	out.Reset()
+	errBuf.Reset()
+	_ = run([]string{"inspect", evilPath}, &out, &errBuf)
+	if strings.Contains(errBuf.String(), "\x1b") || strings.Contains(errBuf.String(), "\x07") {
+		t.Fatalf("A-6 regression: raw terminal escape leaked to stderr: %q", errBuf.String())
+	}
+
+	// A-3: open MUST reject non-envelope header before reading large files.
+	nonEnv := filepath.Join(dir, "not-an-envelope.bin")
+	if err := os.WriteFile(nonEnv, bytes.Repeat([]byte("X"), 4096), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"open", "-sk", origSK, "-in", nonEnv, "-out", filepath.Join(dir, "dec.bin"), "-max-size", "1024"}, &out, &errBuf); code == 0 {
+		t.Fatal("A-3 regression: open accepted non-envelope / oversized file")
+	}
+	if !strings.Contains(errBuf.String(), "invalid envelope header") {
+		t.Fatalf("A-3: expected pre-read header rejection, got %q", errBuf.String())
+	}
+
+	// Info: -aad-file and -ctx-file round-trip cleanly without exposing values in argv.
+	aadFile := filepath.Join(dir, "aad.bin")
+	if err := os.WriteFile(aadFile, []byte("secret-aad-from-file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ptFile := filepath.Join(dir, "pt.txt")
+	if err := os.WriteFile(ptFile, []byte("confidential"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	envFile := filepath.Join(dir, "env.kmos")
+	decFile := filepath.Join(dir, "dec.txt")
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"seal", "-pk", origPK, "-in", ptFile, "-out", envFile, "-aad-file", aadFile}, &out, &errBuf); code != 0 {
+		t.Fatalf("seal -aad-file failed: %s", errBuf.String())
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := run([]string{"open", "-sk", origSK, "-in", envFile, "-out", decFile, "-aad-file", aadFile}, &out, &errBuf); code != 0 {
+		t.Fatalf("open -aad-file failed: %s", errBuf.String())
+	}
+	gotPT, err := os.ReadFile(decFile)
+	if err != nil || string(gotPT) != "confidential" {
+		t.Fatalf("aad-file roundtrip mismatch: %q err=%v", gotPT, err)
 	}
 }

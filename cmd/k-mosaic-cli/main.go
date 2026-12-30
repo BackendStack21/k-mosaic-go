@@ -3,13 +3,17 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
+	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/BackendStack21/k-mosaic-go/v3/combiner"
 	"github.com/BackendStack21/k-mosaic-go/v3/internal/ct"
@@ -24,7 +28,9 @@ import (
 var cliVersion = "3.0.0"
 
 const (
-	maxFixedObjSize = 64 * 1024 // All fixed Wire v5 PK/CT/Sig objects are <= 54,691 B
+	maxFixedObjSize    = 64 * 1024         // All fixed Wire v5 PK/CT/Sig objects are <= 54,691 B
+	defaultMaxOpenSize = 256 * 1024 * 1024 // Default 256 MiB cap for in-memory seal/open (override via -max-size)
+	maxAADFileSize     = 1024 * 1024       // 1 MiB cap for -aad-file
 )
 
 type usageError struct{ err error }
@@ -37,6 +43,15 @@ func usageErrorf(format string, args ...any) error {
 }
 
 func main() {
+	// Ensure Ctrl+C / SIGTERM scrubs and removes any in-flight .kmosaic-tmp-* files (A-4).
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-sigCh
+		fsutil.CleanupPendingTempFiles()
+		os.Exit(130)
+	}()
+	defer fsutil.CleanupPendingTempFiles()
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
@@ -74,15 +89,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 		printUsage(stdout)
 		return 0
 	default:
-		fmt.Fprintf(stderr, "error: unknown command %q\n\n", cmd)
+		fmt.Fprintf(stderr, "error: unknown command %q\n\n", fsutil.SanitizeTerminal(cmd))
 		printUsage(stderr)
 		return 2
 	}
 	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
+			// Never exit 0 on `verify ... -h` so scripts checking exit code 0
+			// cannot mistake help output for a valid signature (A-8).
+			if cmd == "verify" {
+				return 2
+			}
 			return 0
 		}
-		fmt.Fprintf(stderr, "error: %v\n", err)
+		fmt.Fprintf(stderr, "error: %s\n", fsutil.SanitizeTerminal(err.Error()))
 		var ue usageError
 		if errors.As(err, &ue) {
 			return 2
@@ -216,16 +236,19 @@ func cmdKeygen(args []string, stdout, stderr io.Writer) error {
 			return err
 		}
 		defer ct.WipeBytes(skBytes)
-		if err := writeFileAtomic(*skPath, skBytes, true, *force); err != nil {
+		// Write PK before SK so a failing -pk path never overwrites or deletes an existing SK (A-5).
+		if err := writeFileAtomic(*pkPath, ek.Bytes(), false, *force); err != nil {
 			return err
 		}
-		if err := writeFileAtomic(*pkPath, ek.Bytes(), false, *force); err != nil {
-			_ = os.Remove(*skPath)
+		if err := writeFileAtomic(*skPath, skBytes, true, *force); err != nil {
+			if !*force {
+				_ = os.Remove(*pkPath)
+			}
 			return err
 		}
 		info := ek.Info()
 		fmt.Fprintf(stdout, "Generated %s (0x%04x) keypair: pk=%s (%d B), sk=%s (%d B)\n",
-			info.Name, uint16(info.ID), *pkPath, info.PKSize(), *skPath, info.SKSize())
+			info.Name, uint16(info.ID), fsutil.SanitizeTerminal(*pkPath), info.PKSize(), fsutil.SanitizeTerminal(*skPath), info.SKSize())
 		return nil
 
 	case "sig":
@@ -247,16 +270,19 @@ func cmdKeygen(args []string, stdout, stderr io.Writer) error {
 			return err
 		}
 		defer ct.WipeBytes(skBytes)
-		if err := writeFileAtomic(*skPath, skBytes, true, *force); err != nil {
+		// Write PK before SK so a failing -pk path never overwrites or deletes an existing SK (A-5).
+		if err := writeFileAtomic(*pkPath, vk.Bytes(), false, *force); err != nil {
 			return err
 		}
-		if err := writeFileAtomic(*pkPath, vk.Bytes(), false, *force); err != nil {
-			_ = os.Remove(*skPath)
+		if err := writeFileAtomic(*skPath, skBytes, true, *force); err != nil {
+			if !*force {
+				_ = os.Remove(*pkPath)
+			}
 			return err
 		}
 		info := vk.Info()
 		fmt.Fprintf(stdout, "Generated %s (0x%04x) keypair: pk=%s (%d B), sk=%s (%d B)\n",
-			info.Name, uint16(info.ID), *pkPath, info.PKSize(), *skPath, info.SKSize())
+			info.Name, uint16(info.ID), fsutil.SanitizeTerminal(*pkPath), info.PKSize(), fsutil.SanitizeTerminal(*skPath), info.SKSize())
 		return nil
 
 	default:
@@ -307,7 +333,7 @@ func cmdEncaps(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	ctBytes, ss, err := kem.Encapsulate(ek)
+	ctBytes, ss, err := kem.EncapsulateWithPolicy(ek, policy)
 	if err != nil {
 		return err
 	}
@@ -320,7 +346,7 @@ func cmdEncaps(args []string, stdout, stderr io.Writer) error {
 			return err
 		}
 		fmt.Fprintf(stdout, "Encapsulated %s: ct=%s (%d B), ss=%s (%d B)\n",
-			ek.Info().Name, *ctPath, len(ctBytes), *ssPath, len(ss))
+			ek.Info().Name, fsutil.SanitizeTerminal(*ctPath), len(ctBytes), fsutil.SanitizeTerminal(*ssPath), len(ss))
 	} else {
 		if err := writeHexSecret(stdout, ss); err != nil {
 			return err
@@ -371,7 +397,7 @@ func cmdDecaps(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	ss, err := kem.Decapsulate(dk, ctBytes)
+	ss, err := kem.DecapsulateWithPolicy(dk, ctBytes, policy)
 	if err != nil {
 		return err
 	}
@@ -380,13 +406,23 @@ func cmdDecaps(args []string, stdout, stderr io.Writer) error {
 		if err := writeFileAtomic(*ssPath, ss, true, *force); err != nil {
 			return err
 		}
-		fmt.Fprintf(stdout, "Decapsulated %s: ss=%s (%d B)\n", dk.Info().Name, *ssPath, len(ss))
+		fmt.Fprintf(stdout, "Decapsulated %s: ss=%s (%d B)\n", dk.Info().Name, fsutil.SanitizeTerminal(*ssPath), len(ss))
 	} else {
 		if err := writeHexSecret(stdout, ss); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func resolveBytesInput(inlineVal, filePath, flagName string, maxLen int64) ([]byte, error) {
+	if inlineVal != "" && filePath != "" {
+		return nil, usageErrorf("-%s and -%s-file are mutually exclusive", flagName, flagName)
+	}
+	if filePath != "" {
+		return readFileBounded(filePath, maxLen)
+	}
+	return []byte(inlineVal), nil
 }
 
 func cmdSeal(args []string, stdout, stderr io.Writer) error {
@@ -396,6 +432,8 @@ func cmdSeal(args []string, stdout, stderr io.Writer) error {
 	inPath := fs.String("in", "", "input plaintext file path (required)")
 	outPath := fs.String("out", "", "output envelope path (required)")
 	aadStr := fs.String("aad", "", "optional associated authenticated data string")
+	aadFile := fs.String("aad-file", "", "optional path to file containing associated authenticated data")
+	maxSize := fs.Int64("max-size", defaultMaxOpenSize, "maximum plaintext size in bytes")
 	minCat := fs.Int("min-cat", 3, "minimum NIST category policy (3 or 5)")
 	finalizedOnly := fs.Bool("finalized-only", false, "require finalized standards only")
 	force := fs.Bool("force", false, "overwrite existing output file")
@@ -405,9 +443,17 @@ func cmdSeal(args []string, stdout, stderr io.Writer) error {
 	if fs.NArg() != 0 || *pkPath == "" || *inPath == "" || *outPath == "" {
 		return usageErrorf("seal requires -pk, -in, and -out paths")
 	}
+	if *maxSize <= 0 || uint64(*maxSize) > combiner.MaxPlaintextSize {
+		return usageErrorf("invalid -max-size %d (must be in [1, %d])", *maxSize, combiner.MaxPlaintextSize)
+	}
 	if samePath(*pkPath, *outPath) || samePath(*inPath, *outPath) {
 		return usageErrorf("-out must not refer to the same file as -pk or -in")
 	}
+	aad, err := resolveBytesInput(*aadStr, *aadFile, "aad", maxAADFileSize)
+	if err != nil {
+		return err
+	}
+	defer ct.WipeBytes(aad)
 	policy, err := buildPolicy(*minCat, *finalizedOnly)
 	if err != nil {
 		return err
@@ -425,19 +471,19 @@ func cmdSeal(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	pt, err := readFileBounded(*inPath, int64(combiner.MaxPlaintextSize))
+	pt, err := readFileBounded(*inPath, *maxSize)
 	if err != nil {
 		return err
 	}
 	defer ct.WipeBytes(pt)
-	env, err := kem.Seal(ek, pt, []byte(*aadStr))
+	env, err := kem.SealWithPolicy(ek, pt, aad, policy)
 	if err != nil {
 		return err
 	}
 	if err := writeFileAtomic(*outPath, env, false, *force); err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "Sealed %d B under %s -> %s (%d B)\n", len(pt), ek.Info().Name, *outPath, len(env))
+	fmt.Fprintf(stdout, "Sealed %d B under %s -> %s (%d B)\n", len(pt), ek.Info().Name, fsutil.SanitizeTerminal(*outPath), len(env))
 	return nil
 }
 
@@ -448,6 +494,8 @@ func cmdOpen(args []string, stdout, stderr io.Writer) error {
 	inPath := fs.String("in", "", "input envelope path (required)")
 	outPath := fs.String("out", "", "output plaintext path (required, mode 0600)")
 	aadStr := fs.String("aad", "", "optional associated authenticated data string")
+	aadFile := fs.String("aad-file", "", "optional path to file containing associated authenticated data")
+	maxSize := fs.Int64("max-size", defaultMaxOpenSize, "maximum plaintext size in bytes")
 	minCat := fs.Int("min-cat", 3, "minimum NIST category policy (3 or 5)")
 	finalizedOnly := fs.Bool("finalized-only", false, "require finalized standards only")
 	force := fs.Bool("force", false, "overwrite existing output file")
@@ -457,9 +505,17 @@ func cmdOpen(args []string, stdout, stderr io.Writer) error {
 	if fs.NArg() != 0 || *skPath == "" || *inPath == "" || *outPath == "" {
 		return usageErrorf("open requires -sk, -in, and -out paths")
 	}
+	if *maxSize <= 0 || uint64(*maxSize) > combiner.MaxPlaintextSize {
+		return usageErrorf("invalid -max-size %d (must be in [1, %d])", *maxSize, combiner.MaxPlaintextSize)
+	}
 	if samePath(*skPath, *outPath) || samePath(*inPath, *outPath) {
 		return usageErrorf("-out must not refer to the same file as -sk or -in")
 	}
+	aad, err := resolveBytesInput(*aadStr, *aadFile, "aad", maxAADFileSize)
+	if err != nil {
+		return err
+	}
+	defer ct.WipeBytes(aad)
 	policy, err := buildPolicy(*minCat, *finalizedOnly)
 	if err != nil {
 		return err
@@ -469,6 +525,24 @@ func cmdOpen(args []string, stdout, stderr io.Writer) error {
 			return err
 		}
 	}
+
+	// Pre-validate the 32-byte Wire v5 Envelope header & size BEFORE loading
+	// the payload into memory so oversized or non-envelope inputs fail cleanly (A-3).
+	hdr, st, err := fsutil.ReadWireHeaderPrefix(*inPath)
+	if err != nil {
+		return err
+	}
+	envObj, err := wire.InspectHeaderAndSize(hdr, st.Size(), uint64(*maxSize))
+	if err != nil {
+		return fmt.Errorf("invalid envelope header: %w", err)
+	}
+	if envObj.ObjType != wire.TypeEnvelope {
+		return fmt.Errorf("expected Wire v5 Envelope (type=%d), got %s (type=%d)", wire.TypeEnvelope, envObj.TypeName, envObj.ObjType)
+	}
+	if err := policy.CheckKEM(envObj.SuiteID); err != nil {
+		return err
+	}
+
 	skBytes, err := readSecretKeyFile(*skPath, stderr)
 	if err != nil {
 		return err
@@ -479,13 +553,16 @@ func cmdOpen(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	defer dk.Close()
+	if envObj.SuiteID != dk.SuiteID() {
+		return fmt.Errorf("envelope suite 0x%04x does not match secret key suite 0x%04x", uint16(envObj.SuiteID), uint16(dk.SuiteID()))
+	}
 
-	maxEnvSize := int64(dk.Info().MinEnvelopeSize()) + int64(combiner.MaxPlaintextSize)
+	maxEnvSize := int64(dk.Info().MinEnvelopeSize()) + *maxSize
 	env, err := readFileBounded(*inPath, maxEnvSize)
 	if err != nil {
 		return err
 	}
-	pt, err := kem.Open(dk, env, []byte(*aadStr))
+	pt, err := kem.OpenWithPolicy(dk, env, aad, policy)
 	if err != nil {
 		return err
 	}
@@ -493,7 +570,7 @@ func cmdOpen(args []string, stdout, stderr io.Writer) error {
 	if err := writeFileAtomic(*outPath, pt, true, *force); err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "Opened %s envelope -> %s (%d B)\n", dk.Info().Name, *outPath, len(pt))
+	fmt.Fprintf(stdout, "Opened %s envelope -> %s (%d B)\n", dk.Info().Name, fsutil.SanitizeTerminal(*outPath), len(pt))
 	return nil
 }
 
@@ -504,6 +581,7 @@ func cmdSign(args []string, stdout, stderr io.Writer) error {
 	inPath := fs.String("in", "", "input file to sign (required)")
 	outPath := fs.String("out", "", "output signature path (required)")
 	ctxStr := fs.String("ctx", "", "optional FIPS domain-separation context (<= 255 bytes)")
+	ctxFile := fs.String("ctx-file", "", "optional path to file containing FIPS domain-separation context (<= 255 bytes)")
 	minCat := fs.Int("min-cat", 3, "minimum NIST category policy (3 or 5)")
 	finalizedOnly := fs.Bool("finalized-only", false, "require finalized standards only")
 	force := fs.Bool("force", false, "overwrite existing output file")
@@ -516,8 +594,12 @@ func cmdSign(args []string, stdout, stderr io.Writer) error {
 	if samePath(*skPath, *outPath) || samePath(*inPath, *outPath) {
 		return usageErrorf("-out must not refer to the same file as -sk or -in")
 	}
-	if len(*ctxStr) > suite.MaxContextLen {
-		return usageErrorf("context length %d exceeds maximum %d bytes", len(*ctxStr), suite.MaxContextLen)
+	ctxBytes, err := resolveBytesInput(*ctxStr, *ctxFile, "ctx", suite.MaxContextLen)
+	if err != nil {
+		return err
+	}
+	if len(ctxBytes) > suite.MaxContextLen {
+		return usageErrorf("context length %d exceeds maximum %d bytes", len(ctxBytes), suite.MaxContextLen)
 	}
 	policy, err := buildPolicy(*minCat, *finalizedOnly)
 	if err != nil {
@@ -543,7 +625,7 @@ func cmdSign(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	sig, err := sign.SignStream(sk, f, []byte(*ctxStr))
+	sig, err := sign.SignStreamWithPolicy(sk, f, ctxBytes, policy)
 	closeErr := f.Close()
 	if err != nil {
 		return err
@@ -554,7 +636,8 @@ func cmdSign(args []string, stdout, stderr io.Writer) error {
 	if err := writeFileAtomic(*outPath, sig, false, *force); err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "Signed %s with %s -> %s (%d B)\n", *inPath, sk.Info().Name, *outPath, len(sig))
+	fmt.Fprintf(stdout, "Signed %s with %s -> %s (%d B)\n",
+		fsutil.SanitizeTerminal(*inPath), sk.Info().Name, fsutil.SanitizeTerminal(*outPath), len(sig))
 	return nil
 }
 
@@ -565,6 +648,7 @@ func cmdVerify(args []string, stdout, stderr io.Writer) error {
 	inPath := fs.String("in", "", "input file to verify (required)")
 	sigPath := fs.String("sig", "", "input signature path (required)")
 	ctxStr := fs.String("ctx", "", "optional FIPS domain-separation context (<= 255 bytes)")
+	ctxFile := fs.String("ctx-file", "", "optional path to file containing FIPS domain-separation context (<= 255 bytes)")
 	minCat := fs.Int("min-cat", 3, "minimum NIST category policy (3 or 5)")
 	finalizedOnly := fs.Bool("finalized-only", false, "require finalized standards only")
 	if err := parseFlags(fs, args); err != nil {
@@ -573,8 +657,12 @@ func cmdVerify(args []string, stdout, stderr io.Writer) error {
 	if fs.NArg() != 0 || *pkPath == "" || *inPath == "" || *sigPath == "" {
 		return usageErrorf("verify requires -pk, -in, and -sig paths")
 	}
-	if len(*ctxStr) > suite.MaxContextLen {
-		return usageErrorf("context length %d exceeds maximum %d bytes", len(*ctxStr), suite.MaxContextLen)
+	ctxBytes, err := resolveBytesInput(*ctxStr, *ctxFile, "ctx", suite.MaxContextLen)
+	if err != nil {
+		return err
+	}
+	if len(ctxBytes) > suite.MaxContextLen {
+		return usageErrorf("context length %d exceeds maximum %d bytes", len(ctxBytes), suite.MaxContextLen)
 	}
 	policy, err := buildPolicy(*minCat, *finalizedOnly)
 	if err != nil {
@@ -598,14 +686,18 @@ func cmdVerify(args []string, stdout, stderr io.Writer) error {
 	}
 	defer f.Close()
 
-	ok, err := sign.VerifyStreamErr(vk, f, []byte(*ctxStr), sigBytes)
+	ok, err := sign.VerifyStreamErrWithPolicy(vk, f, ctxBytes, sigBytes, policy)
 	if err != nil {
 		return fmt.Errorf("verify stream error: %w", err)
 	}
+	fpSum := sha256.Sum256(vk.Bytes())
+	fpHex := hex.EncodeToString(fpSum[:8])
+	keyLabel := fsutil.SanitizeTerminal(filepath.Base(*pkPath))
 	if !ok {
-		return errors.New("signature verification FAILED")
+		return fmt.Errorf("signature verification FAILED (key=%s [sha256:%s])", keyLabel, fpHex)
 	}
-	fmt.Fprintf(stdout, "VALID signature (%s, 0x%04x)\n", vk.Info().Name, uint16(vk.SuiteID()))
+	fmt.Fprintf(stdout, "VALID signature (%s, 0x%04x) · key=%s [sha256:%s]\n",
+		vk.Info().Name, uint16(vk.SuiteID()), keyLabel, fpHex)
 	return nil
 }
 
@@ -657,7 +749,8 @@ func readFileBounded(path string, maxBytes int64) ([]byte, error) {
 func readSecretKeyFile(path string, stderr io.Writer) ([]byte, error) {
 	data, broadPerm, perm, err := fsutil.ReadSecretKeyFile(path, suite.SecretKeySize, true)
 	if broadPerm {
-		fmt.Fprintf(stderr, "warning: secret key %q has overly broad permissions %04o (recommend 0600)\n", path, perm)
+		fmt.Fprintf(stderr, "warning: secret key %q has overly broad permissions %04o (recommend 0600)\n",
+			fsutil.SanitizeTerminal(path), perm)
 	}
 	return data, err
 }

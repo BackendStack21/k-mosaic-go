@@ -52,3 +52,7 @@ func OpenRegularNoBlock(path string, noFollow bool) (*os.File, os.FileInfo, erro
 	}
 	return f, st, nil
 }
+
+// restrictSecretFileACL is a no-op on Unix because OpenFile with mode 0600
+// enforces owner-only permissions atomically at file creation time.
+func restrictSecretFileACL(string) error { return nil }

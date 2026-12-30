@@ -135,34 +135,96 @@ func LoadSignKeyWithPolicy(wireSK []byte, policy suite.Policy) (*SignKey, error)
 }
 
 // Sign produces a truly entangled composite signature (TE-SIG) over msg with
-// optional context ctx (<= 255 bytes).
+// optional context ctx (<= 255 bytes) after enforcing the default agility policy.
 func Sign(sk *SignKey, msg, ctx []byte) ([]byte, error) {
+	return SignWithPolicy(sk, msg, ctx, suite.Policy{})
+}
+
+// SignWithPolicy enforces policy against sk's suite at operation time before signing.
+func SignWithPolicy(sk *SignKey, msg, ctx []byte, policy suite.Policy) ([]byte, error) {
+	if sk == nil {
+		return nil, fmt.Errorf("%w: nil sign key", kmosaic.ErrInvalidKey)
+	}
+	if err := policy.CheckSIG(sk.SuiteID()); err != nil {
+		return nil, err
+	}
 	return combiner.TESIGSign(sk, msg, ctx)
 }
 
-// SignStream produces an identical TE-SIG signature in a single pass over r
-// without buffering the entire message in memory.
+// SignStream produces a wire-compatible TE-SIG signature in a single pass over r
+// without buffering the entire message in memory. Each call draws fresh salt and
+// hedged randomness, so outputs are cryptographically equivalent and verifiable
+// by Verify/VerifyStream rather than byte-identical across calls.
 func SignStream(sk *SignKey, r io.Reader, ctx []byte) ([]byte, error) {
+	return SignStreamWithPolicy(sk, r, ctx, suite.Policy{})
+}
+
+// SignStreamWithPolicy enforces policy against sk's suite at operation time
+// before streaming and signing r.
+func SignStreamWithPolicy(sk *SignKey, r io.Reader, ctx []byte, policy suite.Policy) ([]byte, error) {
+	if sk == nil {
+		return nil, fmt.Errorf("%w: nil sign key", kmosaic.ErrInvalidKey)
+	}
+	if err := policy.CheckSIG(sk.SuiteID()); err != nil {
+		return nil, err
+	}
 	return combiner.TESIGSignStream(sk, r, ctx)
 }
 
-// Verify verifies a TE-SIG signature over msg and ctx under vk.
+// Verify verifies a TE-SIG signature over msg and ctx under vk after enforcing
+// the default agility policy.
 func Verify(vk *VerifyKey, msg, ctx, sig []byte) bool {
+	return VerifyWithPolicy(vk, msg, ctx, sig, suite.Policy{})
+}
+
+// VerifyWithPolicy enforces policy against vk's suite at operation time before
+// verifying sig.
+func VerifyWithPolicy(vk *VerifyKey, msg, ctx, sig []byte, policy suite.Policy) bool {
+	if vk == nil {
+		return false
+	}
+	if err := policy.CheckSIG(vk.SuiteID()); err != nil {
+		return false
+	}
 	return combiner.TESIGVerify(vk, msg, ctx, sig)
 }
 
-// VerifyStream verifies a TE-SIG signature in a single pass over r.
-// Returns false on any I/O error or verification failure. Callers that need to
-// distinguish I/O or context-length errors from cryptographic rejection should
-// use VerifyStreamErr.
+// VerifyStream verifies a TE-SIG signature in a single pass over r after
+// enforcing the default agility policy. Returns false on any policy denial,
+// I/O error, or verification failure. Callers that need to distinguish errors
+// from cryptographic rejection should use VerifyStreamErr or VerifyStreamErrWithPolicy.
 func VerifyStream(vk *VerifyKey, r io.Reader, ctx, sig []byte) bool {
+	return VerifyStreamWithPolicy(vk, r, ctx, sig, suite.Policy{})
+}
+
+// VerifyStreamWithPolicy enforces policy against vk's suite at operation time
+// before streaming and verifying r.
+func VerifyStreamWithPolicy(vk *VerifyKey, r io.Reader, ctx, sig []byte, policy suite.Policy) bool {
+	if vk == nil {
+		return false
+	}
+	if err := policy.CheckSIG(vk.SuiteID()); err != nil {
+		return false
+	}
 	return combiner.TESIGVerifyStream(vk, r, ctx, sig)
 }
 
 // VerifyStreamErr verifies a TE-SIG signature in a single pass over r,
-// returning a non-nil error for nil readers, >255-byte contexts, or I/O
-// failures while returning (false, nil) for malformed or cryptographically
-// invalid signatures.
+// returning a non-nil error for nil keys/readers, policy denials, >255-byte
+// contexts, or I/O failures while returning (false, nil) for malformed or
+// cryptographically invalid signatures.
 func VerifyStreamErr(vk *VerifyKey, r io.Reader, ctx, sig []byte) (bool, error) {
+	return VerifyStreamErrWithPolicy(vk, r, ctx, sig, suite.Policy{})
+}
+
+// VerifyStreamErrWithPolicy enforces policy against vk's suite at operation time
+// before streaming and verifying r.
+func VerifyStreamErrWithPolicy(vk *VerifyKey, r io.Reader, ctx, sig []byte, policy suite.Policy) (bool, error) {
+	if vk == nil {
+		return false, fmt.Errorf("%w: nil verify key", kmosaic.ErrInvalidKey)
+	}
+	if err := policy.CheckSIG(vk.SuiteID()); err != nil {
+		return false, err
+	}
 	return combiner.TESIGVerifyStreamErr(vk, r, ctx, sig)
 }

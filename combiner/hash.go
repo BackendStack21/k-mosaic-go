@@ -17,6 +17,7 @@ import (
 	"crypto/sha3"
 	"crypto/sha512"
 	"encoding/binary"
+	"errors"
 	"io"
 	"strings"
 
@@ -118,15 +119,19 @@ func hmacSHA512Stack(secret []byte, domain string, lenByte byte, parts ...[]byte
 //   - domain MUST end with a single NUL terminator (no interior NUL bytes).
 //   - secret MUST be 1..64 bytes, and len(domain) + 1 + len(secret) <= 136 so
 //     the entire secret always absorbs strictly inside Keccak-f[1600] Block 1.
-func DualPRF64(secret []byte, domain string, parts ...[]byte) [64]byte {
+//
+// DualPRF64Checked validates domain/secret invariants and returns an error
+// instead of panicking on invalid arguments.
+func DualPRF64Checked(secret []byte, domain string, parts ...[]byte) ([64]byte, error) {
+	var zero [64]byte
 	if len(domain) == 0 || strings.IndexByte(domain, 0) != len(domain)-1 {
-		panic("combiner: DualPRF64 domain must end with a single NUL terminator")
+		return zero, errors.New("combiner: DualPRF64 domain must end with a single NUL terminator")
 	}
 	if len(secret) == 0 || len(secret) > 64 {
-		panic("combiner: DualPRF64 secret length must be in [1, 64]")
+		return zero, errors.New("combiner: DualPRF64 secret length must be in [1, 64]")
 	}
 	if len(domain)+1+len(secret) > shake256Rate {
-		panic("combiner: DualPRF64 secret overflows SHAKE256 Block 1")
+		return zero, errors.New("combiner: DualPRF64 secret overflows SHAKE256 Block 1")
 	}
 
 	var lenByte [1]byte
@@ -153,6 +158,14 @@ func DualPRF64(secret []byte, domain string, parts ...[]byte) [64]byte {
 	}
 	ct.WipeBytes(out2[:])
 	ct.WipeBytes(out3[:])
+	return out, nil
+}
+
+func DualPRF64(secret []byte, domain string, parts ...[]byte) [64]byte {
+	out, err := DualPRF64Checked(secret, domain, parts...)
+	if err != nil {
+		panic(err.Error())
+	}
 	return out
 }
 

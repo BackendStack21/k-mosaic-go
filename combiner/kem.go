@@ -374,16 +374,17 @@ func DSKEMEncapsInternal(ek *KEMEncapsKey) (ctWire []byte, k64 [suite.InternalKe
 }
 
 // DSKEMEncaps encapsulates against ek and returns the wire ciphertext and a
-// 32-byte shared secret K32 = K64[0:32].
+// domain-separated 32-byte shared secret K32 derived from K64 via DualPRF64
+// under "kmosaic-v3-kem-k32\x00" (strictly separated from Envelope KDF).
 func DSKEMEncaps(ek *KEMEncapsKey) (ctWire, sharedSecret []byte, err error) {
-	ctWire, k64, _, err := DSKEMEncapsInternal(ek)
+	ctWire, k64, ctHash, err := DSKEMEncapsInternal(ek)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer ct.WipeBytes(k64[:])
-	ss := make([]byte, suite.SharedKeySize)
-	copy(ss, k64[:suite.SharedKeySize])
-	return ctWire, ss, nil
+	var hdrCT [wire.HeaderSize]byte
+	copy(hdrCT[:], ctWire[:wire.HeaderSize])
+	return ctWire, deriveKEMSharedKey(&k64, &hdrCT, &ek.pkHash, &ctHash), nil
 }
 
 // DSKEMDecapsInternal decapsulates ctWire under dk, returning K64 and ctHash.
@@ -445,16 +446,37 @@ func dskemDecapsInternalLocked(dk *KEMDecapsKey, ctWire []byte) (k64 [suite.Inte
 	return k64, ctHash, nil
 }
 
-// DSKEMDecaps decapsulates ctWire under dk and returns the 32-byte shared secret.
+// DSKEMDecaps decapsulates ctWire under dk and returns the domain-separated
+// 32-byte shared secret K32.
 func DSKEMDecaps(dk *KEMDecapsKey, ctWire []byte) ([]byte, error) {
-	k64, _, err := DSKEMDecapsInternal(dk, ctWire)
+	if dk == nil {
+		return nil, fmt.Errorf("%w: nil decaps key", kmosaic.ErrInvalidKey)
+	}
+	dk.mu.RLock()
+	k64, ctHash, err := dskemDecapsInternalLocked(dk, ctWire)
+	var pkHash [suite.DualHashSize]byte
+	if err == nil {
+		pkHash = dk.ek.pkHash
+	}
+	dk.mu.RUnlock()
 	if err != nil {
 		return nil, err
 	}
 	defer ct.WipeBytes(k64[:])
+	var hdrCT [wire.HeaderSize]byte
+	copy(hdrCT[:], ctWire[:wire.HeaderSize])
+	return deriveKEMSharedKey(&k64, &hdrCT, &pkHash, &ctHash), nil
+}
+
+// deriveKEMSharedKey derives the raw 32-byte KEM shared secret K32 from the
+// 64-byte internal combiner root K64 with explicit domain separation from
+// KMOS3-Envelope's "kmosaic-v3-env-kdf\x00" derivation (P-2).
+func deriveKEMSharedKey(k64 *[suite.InternalKeyLen]byte, hdrCT *[wire.HeaderSize]byte, pkHash, ctHash *[suite.DualHashSize]byte) []byte {
+	km := DualPRF64(k64[:], "kmosaic-v3-kem-k32\x00", hdrCT[:], pkHash[:], ctHash[:])
+	defer ct.WipeBytes(km[:])
 	ss := make([]byte, suite.SharedKeySize)
-	copy(ss, k64[:suite.SharedKeySize])
-	return ss, nil
+	copy(ss, km[:suite.SharedKeySize])
+	return ss
 }
 
 // combineKEMSecrets implements the Dual-Hash Split-Key PRF combiner:

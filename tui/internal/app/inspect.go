@@ -161,12 +161,18 @@ func expectedKeyFileSize(wantObjType uint8, wantSuite suite.SuiteID) (int64, boo
 }
 
 // FindUniqueMatchingKey scans regular files in dir whose exact byte size
-// matches the expected key size (208 B for SK, exact PKSize for PK), reads
-// ONLY the 16-byte Wire v5 header via ReadWireHeaderPrefix, and returns the
-// path if EXACTLY ONE file matches wantObjType and wantSuite.
-// If more than 256 size-matching regular files exist, it returns "" rather than
-// ever returning an unverified/ambiguous match.
+// matches a local KEM secret key (208 B), reads ONLY the 16-byte Wire v5
+// header via ReadWireHeaderPrefix, and returns the path if EXACTLY ONE local
+// secret key matches wantObjType and wantSuite.
+//
+// Security (A-1): public keys (TypeSignPublicKey, TypeKEMPublicKey) are NEVER
+// auto-paired from a file's directory, preventing an attacker who bundles an
+// untrusted .pk alongside a forged artifact from bypassing trust-anchor
+// selection.
 func FindUniqueMatchingKey(dir string, wantObjType uint8, wantSuite suite.SuiteID) string {
+	if wantObjType != wire.TypeKEMSecretKey {
+		return ""
+	}
 	wantSize, ok := expectedKeyFileSize(wantObjType, wantSuite)
 	if !ok {
 		return ""

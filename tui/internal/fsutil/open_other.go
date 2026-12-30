@@ -1,4 +1,4 @@
-//go:build !unix
+//go:build !unix && !windows
 
 package fsutil
 
@@ -7,8 +7,8 @@ import (
 	"os"
 )
 
-// OpenRegularNoBlock opens path for reading on non-Unix platforms and verifies
-// the opened handle refers to a regular file matching pre-open stat.
+// OpenRegularNoBlock opens path for reading on non-Unix, non-Windows platforms
+// and verifies the opened handle refers to a regular file matching pre-open stat.
 func OpenRegularNoBlock(path string, noFollow bool) (*os.File, os.FileInfo, error) {
 	var pre os.FileInfo
 	var err error
@@ -41,3 +41,5 @@ func OpenRegularNoBlock(path string, noFollow bool) (*os.File, os.FileInfo, erro
 	}
 	return f, st, nil
 }
+
+func restrictSecretFileACL(string) error { return nil }

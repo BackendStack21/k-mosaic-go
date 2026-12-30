@@ -7,9 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/BackendStack21/k-mosaic-go/tui/v3/internal/fsutil"
 	"github.com/BackendStack21/k-mosaic-go/v3/suite"
 	"github.com/BackendStack21/k-mosaic-go/v3/wire"
 	ktui "github.com/BackendStack21/kTerminalUI"
@@ -187,6 +189,7 @@ type App struct {
 	// Async single-flight crypto operation state
 	opSeq    uint64
 	activeOp *activeOpState
+	workerWG sync.WaitGroup
 	progress ktui.Progress
 	watch    ktui.Stopwatch
 
@@ -330,12 +333,15 @@ func New(cfg Config) *App {
 	return a
 }
 
-// Close cancels any in-flight crypto worker and shuts down the background hover
-// inspector goroutine cleanly.
+// Close cancels any in-flight crypto worker, waits for it to finish wiping
+// secrets and removing any temporary files, and shuts down the background
+// hover inspector cleanly.
 func (a *App) Close() {
 	if a.activeOp != nil && a.activeOp.Cancel != nil {
 		a.activeOp.Cancel()
 	}
+	a.workerWG.Wait()
+	fsutil.CleanupPendingTempFiles()
 	if a.inspector != nil {
 		a.inspector.Close()
 		a.inspector = nil
@@ -645,16 +651,12 @@ func (a *App) applyPairResult(msg pairResultMsg) {
 	if msg.Gen != a.pairGen || msg.KeyPath == "" || a.tab != msg.Tab {
 		return
 	}
-	switch msg.Tab {
-	case TabEnvelope:
+	// Only auto-pair local KEM secret keys for Open/Decaps; NEVER auto-fill
+	// verification or recipient public keys from untrusted directories (A-1).
+	if msg.Tab == TabEnvelope && (msg.EnvMode == EnvOpen || msg.EnvMode == EnvDecaps) {
 		if a.envMode == msg.EnvMode && a.envKey.Text == "" {
 			a.envKey.Set(msg.KeyPath)
 			a.envFocus = 5
-		}
-	case TabSign:
-		if a.sigMode == msg.SigMode && a.sigKey.Text == "" {
-			a.sigKey.Set(msg.KeyPath)
-			a.sigFocus = 5
 		}
 	}
 }
@@ -688,7 +690,9 @@ func (a *App) startOp(req OpRequest) {
 	a.addLog("INFO", fmt.Sprintf("Running %s...", req.Kind))
 
 	if a.cfg.Post != nil {
+		a.workerWG.Add(1)
 		go func() {
+			defer a.workerWG.Done()
 			res := RunOp(ctx, req, &op.BytesDone, &op.BytesTotal)
 			a.cfg.Post(res)
 		}()
@@ -1139,15 +1143,17 @@ func (a *App) jumpVaultToVerify(p FileProbe) {
 		if stripped := strings.TrimSuffix(p.Path, ".sig"); stripped != p.Path {
 			a.sigIn.Set(stripped)
 		}
+		// Never auto-pair a verification key from the signature's directory (A-1).
 		a.sigKey.Set("")
 		a.sigFocus = 0
-		a.requestAutoPair(TabSign, 0, SigVerify, filepath.Dir(p.Path), wire.TypeSignPublicKey, p.WireObj.SuiteID)
+		a.addLog("INFO", "Select a trusted Verify Key (Ctrl+O) before running Verify")
 	} else if p.Kind == ProbeWireV5 && p.WireObj.ObjType == wire.TypeSignPublicKey {
 		a.sigKey.Set(p.Path)
 		a.sigFocus = 1
 	} else {
 		a.sigIn.Set(p.Path)
 		a.sigFile.Set(p.Path + ".sig")
+		a.sigKey.Set("")
 		a.sigFocus = 0
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	kmosaic "github.com/BackendStack21/k-mosaic-go/v3"
+	"github.com/BackendStack21/k-mosaic-go/v3/combiner"
 	"github.com/BackendStack21/k-mosaic-go/v3/kem"
 	"github.com/BackendStack21/k-mosaic-go/v3/suite"
 )
@@ -204,5 +205,46 @@ func BenchmarkKEMSuites(b *testing.B) {
 			}
 		})
 		dk.Close()
+	}
+}
+
+func TestKEMRuntimePolicyAndK32DomainSeparation(t *testing.T) {
+	// P-1: Keys already in memory MUST be rejected by runtime *WithPolicy checks when suite is denied.
+	ek, dk, err := kem.GenerateKey(suite.KEM_L3_FAST)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dk.Close()
+
+	ctWire, ss, err := kem.Encapsulate(ek)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := kem.Seal(ek, []byte("payload"), []byte("aad"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	denyL3 := suite.Policy{MinCategory: 5}
+	if _, _, err := kem.EncapsulateWithPolicy(ek, denyL3); !errors.Is(err, kmosaic.ErrDeprecatedSuite) {
+		t.Fatalf("P-1: EncapsulateWithPolicy got %v, want ErrPolicyDenied", err)
+	}
+	if _, err := kem.DecapsulateWithPolicy(dk, ctWire, denyL3); !errors.Is(err, kmosaic.ErrDeprecatedSuite) {
+		t.Fatalf("P-1: DecapsulateWithPolicy got %v, want ErrPolicyDenied", err)
+	}
+	if _, err := kem.SealWithPolicy(ek, []byte("payload"), []byte("aad"), denyL3); !errors.Is(err, kmosaic.ErrDeprecatedSuite) {
+		t.Fatalf("P-1: SealWithPolicy got %v, want ErrPolicyDenied", err)
+	}
+	if _, err := kem.OpenWithPolicy(dk, env, []byte("aad"), denyL3); !errors.Is(err, kmosaic.ErrDeprecatedSuite) {
+		t.Fatalf("P-1: OpenWithPolicy got %v, want ErrPolicyDenied", err)
+	}
+
+	// P-2: Raw KEM K32 MUST be domain-separated from Envelope root K64 (K32 != K64[0:32]).
+	k64, _, err := combiner.DSKEMDecapsInternal(dk, ctWire)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(ss, k64[:len(ss)]) {
+		t.Fatal("P-2 regression: raw KEM shared secret K32 equals raw prefix K64[0:32]")
 	}
 }

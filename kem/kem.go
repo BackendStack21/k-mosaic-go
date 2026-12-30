@@ -136,24 +136,74 @@ func LoadDecapsKeyWithPolicy(wireSK []byte, policy suite.Policy) (*DecapsKey, er
 }
 
 // Encapsulate produces a canonical composite ciphertext and 32-byte shared key
-// under ek using the Dual-Hash Split-Key PRF combiner (D-SKEM).
+// under ek using the Dual-Hash Split-Key PRF combiner (D-SKEM) after enforcing
+// the default agility policy.
 func Encapsulate(ek *EncapsKey) (ct, sharedKey []byte, err error) {
+	return EncapsulateWithPolicy(ek, suite.Policy{})
+}
+
+// EncapsulateWithPolicy enforces policy against ek's suite at operation time
+// before encapsulating.
+func EncapsulateWithPolicy(ek *EncapsKey, policy suite.Policy) (ct, sharedKey []byte, err error) {
+	if ek == nil {
+		return nil, nil, fmt.Errorf("%w: nil encaps key", kmosaic.ErrInvalidKey)
+	}
+	if err := policy.CheckKEM(ek.SuiteID()); err != nil {
+		return nil, nil, err
+	}
 	return combiner.DSKEMEncaps(ek)
 }
 
 // Decapsulate recovers the 32-byte shared key for ct under dk in constant time
-// with implicit rejection for canonical ciphertexts.
+// with implicit rejection for canonical ciphertexts after enforcing the default
+// agility policy.
 func Decapsulate(dk *DecapsKey, ct []byte) (sharedKey []byte, err error) {
+	return DecapsulateWithPolicy(dk, ct, suite.Policy{})
+}
+
+// DecapsulateWithPolicy enforces policy against dk's suite at operation time
+// before decapsulating.
+func DecapsulateWithPolicy(dk *DecapsKey, ct []byte, policy suite.Policy) (sharedKey []byte, err error) {
+	if dk == nil {
+		return nil, fmt.Errorf("%w: nil decaps key", kmosaic.ErrInvalidKey)
+	}
+	if err := policy.CheckKEM(dk.SuiteID()); err != nil {
+		return nil, err
+	}
 	return combiner.DSKEMDecaps(dk, ct)
 }
 
 // Seal encrypts plaintext and authenticates aad under ek into a key-committing
-// KMOS3-Envelope (D-SKEM + AES-256-GCM + Chan-Rogaway Dual-Hash CTX).
+// KMOS3-Envelope (D-SKEM + AES-256-GCM + Chan-Rogaway Dual-Hash CTX) after
+// enforcing the default agility policy.
 func Seal(ek *EncapsKey, plaintext, aad []byte) ([]byte, error) {
+	return SealWithPolicy(ek, plaintext, aad, suite.Policy{})
+}
+
+// SealWithPolicy enforces policy against ek's suite at operation time before sealing.
+func SealWithPolicy(ek *EncapsKey, plaintext, aad []byte, policy suite.Policy) ([]byte, error) {
+	if ek == nil {
+		return nil, fmt.Errorf("%w: nil encaps key", kmosaic.ErrInvalidKey)
+	}
+	if err := policy.CheckKEM(ek.SuiteID()); err != nil {
+		return nil, err
+	}
 	return combiner.EnvelopeSeal(ek, plaintext, aad)
 }
 
-// Open decrypts and authenticates a KMOS3-Envelope under dk and aad.
+// Open decrypts and authenticates a KMOS3-Envelope under dk and aad after
+// enforcing the default agility policy.
 func Open(dk *DecapsKey, envelope, aad []byte) ([]byte, error) {
+	return OpenWithPolicy(dk, envelope, aad, suite.Policy{})
+}
+
+// OpenWithPolicy enforces policy against dk's suite at operation time before opening.
+func OpenWithPolicy(dk *DecapsKey, envelope, aad []byte, policy suite.Policy) ([]byte, error) {
+	if dk == nil {
+		return nil, fmt.Errorf("%w: nil decaps key", kmosaic.ErrInvalidKey)
+	}
+	if err := policy.CheckKEM(dk.SuiteID()); err != nil {
+		return nil, err
+	}
 	return combiner.EnvelopeOpen(dk, envelope, aad)
 }

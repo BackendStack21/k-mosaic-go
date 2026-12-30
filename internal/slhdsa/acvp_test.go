@@ -138,6 +138,17 @@ func TestACVPSigGen(t *testing.T) {
 		if !bytes.Equal(sig, mustHex(t, c.Expected.Signature)) {
 			t.Fatalf("%s tc=%d Signature mismatch against NIST FIPS 205 ACVP!", c.ParameterSet, c.Prompt.TCID)
 		}
+		// Positive ACVP SigVer check covering all 3 parameter sets (192f, 256f, 192s).
+		pk := rawSK[2*n : 4*n]
+		var verified bool
+		if c.SignatureInterface == "external" {
+			verified = VerifyPure(ps, pk, msg, mustHex(t, c.Prompt.Context), sig)
+		} else {
+			verified = VerifyInternal(ps, pk, msg, sig)
+		}
+		if !verified {
+			t.Fatalf("%s tc=%d Verify failed on valid NIST FIPS 205 ACVP signature!", c.ParameterSet, c.Prompt.TCID)
+		}
 	}
 }
 

@@ -149,3 +149,34 @@ func BenchmarkSIGSuites(b *testing.B) {
 		sk.Close()
 	}
 }
+
+func TestSignRuntimePolicyEnforcement(t *testing.T) {
+	// P-1: Keys already in memory MUST be rejected by runtime *WithPolicy checks when suite is denied.
+	vk, sk, err := sign.GenerateKey(suite.SIG_L3_FIPS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sk.Close()
+
+	msg := []byte("runtime policy check")
+	sig, err := sign.Sign(sk, msg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	denyL3 := suite.Policy{MinCategory: 5}
+	if _, err := sign.SignWithPolicy(sk, msg, nil, denyL3); !errors.Is(err, kmosaic.ErrDeprecatedSuite) {
+		t.Fatalf("P-1: SignWithPolicy got %v, want ErrPolicyDenied", err)
+	}
+	if _, err := sign.SignStreamWithPolicy(sk, bytes.NewReader(msg), nil, denyL3); !errors.Is(err, kmosaic.ErrDeprecatedSuite) {
+		t.Fatalf("P-1: SignStreamWithPolicy got %v, want ErrPolicyDenied", err)
+	}
+	if sign.VerifyWithPolicy(vk, msg, nil, sig, denyL3) {
+		t.Fatal("P-1: VerifyWithPolicy accepted key denied by policy")
+	}
+	if sign.VerifyStreamWithPolicy(vk, bytes.NewReader(msg), nil, sig, denyL3) {
+		t.Fatal("P-1: VerifyStreamWithPolicy accepted key denied by policy")
+	}
+	if ok, err := sign.VerifyStreamErrWithPolicy(vk, bytes.NewReader(msg), nil, sig, denyL3); ok || !errors.Is(err, kmosaic.ErrDeprecatedSuite) {
+		t.Fatalf("P-1: VerifyStreamErrWithPolicy got (%v, %v), want (false, ErrPolicyDenied)", ok, err)
+	}
+}

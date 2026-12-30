@@ -526,7 +526,8 @@ func SignInternalMu(sk *SecretKey, mu, rnd []byte) ([]byte, error) {
 
 		// ct0 = INTT(cHat * t0Hat) and h = MakeHint(-ct0, w - cs2 + ct0)
 		// Computed unconditionally before checking the merged rejection flag so
-		// rejected iterations never leak which rejection stage aborted (MED-02).
+		// rejected iterations do not leak which norm/hint rejection stage aborted
+		// (MED-02; note FIPS 204 sampleInBall still performs variable SHAKE pulls).
 		hintCount := 0
 		for i := 0; i < p.K; i++ {
 			polyPointwiseMont(&ct0[i], &cHat, &sk.t0Hat[i])

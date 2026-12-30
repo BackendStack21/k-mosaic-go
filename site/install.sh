@@ -157,10 +157,14 @@ resolve_latest_tag() {
 download_file() {
   src_url="$1"
   dst_path="$2"
+  case "$src_url" in
+    https://*) ;;
+    *) fail "refusing non-HTTPS URL: $src_url" ;;
+  esac
   if need_cmd curl; then
     curl -fsSL --proto '=https' --tlsv1.2 -o "$dst_path" "$src_url" || fail "download failed: $src_url"
   elif need_cmd wget; then
-    wget -q --https-only -O "$dst_path" "$src_url" || fail "download failed: $src_url"
+    wget -q --secure-protocol=TLSv1_2 --max-redirect=5 -O "$dst_path" "$src_url" || fail "download failed: $src_url"
   else
     fail "curl or wget is required to download k-mosaic binaries"
   fi
@@ -213,7 +217,17 @@ install_component() {
   if [ "$actual_sum" != "$expected_sum" ]; then
     fail "SHA-256 checksum mismatch for ${archive} (expected ${expected_sum}, got ${actual_sum})"
   fi
-  say "Verified SHA-256 (${comp}): ${actual_sum}"
+  say "SHA-256 integrity matched (${comp}): ${actual_sum}"
+
+  # Optional publisher authenticity check via GitHub SLSA Build Provenance (A-2).
+  if [ "${VERIFY_ATTESTATION:-0}" = "1" ]; then
+    need_cmd gh || fail "--verify-attestation requires the GitHub CLI (gh)"
+    gh attestation verify "${WORK_DIR}/${archive}" --repo "${REPO}" >/dev/null || \
+      fail "SLSA provenance attestation verification failed for ${archive}"
+    say "Verified SLSA build provenance (${comp}) for ${REPO}"
+  elif need_cmd gh; then
+    say "Tip: pass --verify-attestation (or KMOSAIC_VERIFY_ATTESTATION=1) to verify GitHub SLSA provenance."
+  fi
 
   ext_dir="${WORK_DIR}/extract_${comp}"
   mkdir -p "$ext_dir"
@@ -241,21 +255,25 @@ install_component() {
 }
 
 main() {
+  VERIFY_ATTESTATION="${KMOSAIC_VERIFY_ATTESTATION:-0}"
   for arg in "$@"; do
     case "$arg" in
-      --dry-run) DRY_RUN=1 ;;
-      --cli)     INSTALL_MODE="cli" ;;
-      --tui)     INSTALL_MODE="tui" ;;
-      --all)     INSTALL_MODE="all" ;;
+      --dry-run)            DRY_RUN=1 ;;
+      --cli)                INSTALL_MODE="cli" ;;
+      --tui)                INSTALL_MODE="tui" ;;
+      --all)                INSTALL_MODE="all" ;;
+      --verify-attestation) VERIFY_ATTESTATION=1 ;;
       -h|--help)
         say "kMOSAIC v3 installer (https://k-mosaic.21no.de/install.sh)"
-        say "Usage: curl -fsSL https://k-mosaic.21no.de/install.sh | sh [-s -- --cli|--tui|--all]"
+        say "Usage: curl -fsSL https://k-mosaic.21no.de/install.sh | sh [-s -- --cli|--tui|--all] [--verify-attestation]"
         say "Options:"
-        say "  --cli      Install k-mosaic-cli (default; 14 OS/arch targets)"
-        say "  --tui      Install k-mosaic-tui (Linux & macOS; 9 targets)"
-        say "  --all      Install both k-mosaic-cli and k-mosaic-tui (Linux & macOS)"
-        say "  --dry-run  Print detected OS/arch and release asset URLs without installing"
-        say "Env: KMOSAIC_INSTALL, KMOSAIC_VERSION, KMOSAIC_INSTALL_DIR, KMOSAIC_REPO"
+        say "  --cli                 Install k-mosaic-cli (default; 14 OS/arch targets)"
+        say "  --tui                 Install k-mosaic-tui (Linux & macOS; 9 targets)"
+        say "  --all                 Install both k-mosaic-cli and k-mosaic-tui (Linux & macOS)"
+        say "  --verify-attestation  Verify GitHub SLSA build provenance via gh (authenticity)"
+        say "  --dry-run             Print detected OS/arch and release asset URLs without installing"
+        say "Note: SHA256SUMS checks download integrity; use --verify-attestation for publisher authenticity."
+        say "Env: KMOSAIC_INSTALL, KMOSAIC_VERSION, KMOSAIC_INSTALL_DIR, KMOSAIC_REPO, KMOSAIC_VERIFY_ATTESTATION"
         exit 0
         ;;
       *) fail "unknown argument: $arg" ;;

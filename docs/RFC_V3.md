@@ -79,7 +79,7 @@ Each derived component seed maps deterministically to the underlying primitive's
 - **Encaps / Decaps:** Public canonicality of `pk_i` and `ct_i` (including zero HQC unused padding bits) is validated BEFORE touching secrets. Decaps runs both components unconditionally (single-threaded by default) and combines:
   $$\text{ctx} = \text{"kmosaic-v3-kem-ss\textbackslash x00"} \parallel \text{hdr}_{\text{ct}} \parallel \text{pkHash} \parallel \text{DualHash}(\text{ct})$$
   $$K_{64} = \text{DualPRF64}(ss_1, \text{"kmosaic-v3-prf\textbackslash x00"}, \text{0x01} \parallel \text{ctx}) \;\oplus\; \text{DualPRF64}(ss_2, \text{"kmosaic-v3-prf\textbackslash x00"}, \text{0x02} \parallel \text{ctx})$$
-  Standard KEM API outputs `K_32 = K_64[0:32]`; `KMOS3-Envelope` consumes `K_64`.
+  Standard KEM API outputs domain-separated `K_32 = DualPRF64(K_64, "kmosaic-v3-kem-k32\x00", hdr_ct, pkHash, ctHash)[0:32]`; `KMOS3-Envelope` independently derives `(aeadKey, nonce)` from `K_64` under `"kmosaic-v3-env-kdf\x00"`.
 
 ## 6. `TE-SIG` — BUFF-Complete Chained Entangled Signatures
 
@@ -109,7 +109,7 @@ Each derived component seed maps deterministically to the underlying primitive's
   4. `VerifyStreamErr` distinguishes `io.Reader` I/O failures (returning `(false, err)`) from cryptographic signature invalidity (returning `(false, nil)`); `VerifyStream` collapses both to `bool`.
 - **Provable Security Bounds:**
   - **EUF-CMA:** Resilient to total compromise of *either* Leg 1 (ML-DSA) or Leg 2 (SLH-DSA-SHA2).
-  - **BUFF (CEO, DEO, MBS, NR):** Guaranteed by the 128-byte dual-hash tag `h` + `pkHash` binding (256-bit classical / 170.7-bit quantum collision resistance even under single-hash failure).
+  - **BUFF (CEO, DEO, MBS, NR):** `h` is an unkeyed public-input collision-resistant hash commitment binding `pkHash`, `salt`, `ctx`, and message stream per the Cremers et al. BUFF transform (256-bit classical / 170.7-bit quantum collision resistance even under single-hash failure; anyone can recompute `h` from public inputs, while forgery still requires breaking both signature legs).
   - **SUF-CMA:** Holds when both legs are SUF-CMA and survives total compromise of inner Leg 1 (ML-DSA) as long as outer Leg 2 (SLH-DSA-SHA2) remains SUF-CMA; degrades to EUF-CMA if outer Leg 2 is compromised.
   - **Operational Limit:** FIPS 205 SLH-DSA caps each keypair at $2^{64}$ signatures.
 
@@ -126,5 +126,5 @@ Each derived component seed maps deterministically to the underlying primitive's
 
 1. **Symmetric-Hash Diversity Scope:** The combiner layer (`DualHash`/`DualPRF64`) and all Signature suites (`ML-DSA` SHAKE + `SLH-DSA-SHA2` SHA-2) have no symmetric-hash single point of failure. Standardized KEM primitives (`ML-KEM`, `FrodoKEM-1344-AES`, `HQC`) all internally rely on `SHAKE256` (Keccak) per their respective FIPS/ISO/NIST specifications; a catastrophic Keccak break would affect both KEM legs internally.
 2. **AEAD INT-CTXT vs. CMT-4 Bounds:** `KMOS3-Envelope` achieves 192-bit / 128-bit Q (L3) and 256-bit / 170.7-bit Q (L5) **CMT-4** key commitment (in the ROM for the surviving hash family of the XOR-PRF combiner), while AES-256-GCM's 128-bit GHASH polynomial MAC bounds online **INT-CTXT** forgery probability as standard for AES-GCM ($\approx \ell \cdot 2^{-128}$ for $\ell$-block ciphertexts).
-3. **MAL-BIND Bounds:** `D-SKEM` binds full `hdr_ct || pkHash || ctHash`. The 32-byte API secret `K_32` has an inherent $2^{128}$ classical / $2^{85.3}$ quantum `MAL-BIND` output-collision ceiling; the 64-byte internal `K_64` used by `KMOS3-Envelope` provides $2^{256}$ classical / $2^{170.7}$ quantum binding.
-4. **Go Runtime & Generic GCM:** On platforms with hardware AES-NI / ARMv8-AES, Go stdlib's stitched AES-GCM decrypts unconditionally before checking GHASH; on generic software-only targets (`gcm_generic.go`), Go's `gcm.Open` returns early on GHASH mismatch. Go GC copies remain outside formal zeroization guarantees.
+3. **MAL-BIND Bounds:** `D-SKEM` binds full `hdr_ct || pkHash || ctHash`. The domain-separated 32-byte API secret `K_32` has an inherent $2^{128}$ classical / $2^{85.3}$ quantum `MAL-BIND` output-collision ceiling; the 64-byte internal `K_64` used by `KMOS3-Envelope` provides $2^{256}$ classical / $2^{170.7}$ quantum binding and is cryptographically separated from `K_32`.
+4. **Go Runtime, Hardware AES, & Generic GCM:** On platforms with hardware AES-NI / ARMv8-AES, Go stdlib's stitched AES-GCM decrypts unconditionally before checking GHASH and AES runs in constant time; on generic software-only CPUs lacking hardware AES instructions, Go's fallback `crypto/aes` uses lookup tables (cache-timing dependent) and `gcm_generic.go` returns early on GHASH mismatch. Go runtime GC copies, `crypto/mlkem`, and `crypto/aes` key schedules remain outside `Close()` zeroization guarantees.

@@ -21,14 +21,13 @@ func TestDudectFrodoSampleN(t *testing.T) {
 	for i := range highIn {
 		highIn[i] = 0xFFFF
 	}
-	bufA := make([]uint16, elems)
-	bufB := make([]uint16, elems)
+	buf := make([]uint16, elems)
 
 	for i := 0; i < 32; i++ {
-		copy(bufA, zeroIn)
-		sampleN(bufA)
-		copy(bufB, highIn)
-		sampleN(bufB)
+		copy(buf, zeroIn)
+		sampleN(buf)
+		copy(buf, highIn)
+		sampleN(buf)
 	}
 
 	const n = 1000
@@ -47,15 +46,17 @@ func TestDudectFrodoSampleN(t *testing.T) {
 
 	for _, isA := range sched {
 		if isA {
-			copy(bufA, zeroIn)
-			start := time.Now()
-			sampleN(bufA)
-			a = append(a, time.Since(start).Nanoseconds())
+			copy(buf, zeroIn)
 		} else {
-			copy(bufB, highIn)
-			start := time.Now()
-			sampleN(bufB)
-			b = append(b, time.Since(start).Nanoseconds())
+			copy(buf, highIn)
+		}
+		start := time.Now()
+		sampleN(buf)
+		elapsed := time.Since(start).Nanoseconds()
+		if isA {
+			a = append(a, elapsed)
+		} else {
+			b = append(b, elapsed)
 		}
 	}
 	maxT := timingtest.MaxAbsWelchT(a, b)

@@ -11,14 +11,17 @@ permissions:
 
 jobs:
   verify:
-    name: Verify (Go 1.24, zero-dep core, TUI, race, 386, objdump v1/v3, fuzz, multi-arch)
+    name: Verify (Go 1.24.3, zero-dep core, TUI, race, 386, objdump v1/v3, Dudect, fuzz, multi-arch)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          go-version: '1.24'
+          persist-credentials: false
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: '1.24.3'
+          cache: false
 
       - name: Check zero external dependencies in core module
         run: |
@@ -76,10 +79,11 @@ jobs:
               sh site/install.sh --all >/dev/null
           done
 
-      - name: Go vet (core amd64/386 + TUI)
+      - name: Go vet (core amd64/386/windows + TUI)
         run: |
           GOWORK=off go vet ./...
           GOWORK=off GOARCH=386 go vet ./...
+          GOWORK=off GOOS=windows GOARCH=amd64 go vet ./internal/fsutil ./cmd/k-mosaic-cli
           make test-tui
 
       - name: Test core with race detector (ACVP, ISO, PQClean KATs, CLI)
@@ -89,6 +93,10 @@ jobs:
         run: |
           GOWORK=off GOAMD64=v1 go test -v -count=1 -run '^(TestParseFuncDisasm|TestObjdumpConstantTimeKernels)$' ./kem/
           GOWORK=off GOAMD64=v3 go test -v -count=1 -run '^(TestParseFuncDisasm|TestObjdumpConstantTimeKernels)$' ./kem/
+
+      - name: Dudect timing-flatness suite (KMOSAIC_TIMING_TESTS=1)
+        run: |
+          GOWORK=off KMOSAIC_TIMING_TESTS=1 go test -v -p 1 -count=1 -run '^TestDudect' ./internal/hqc/ ./internal/frodokem/ ./internal/mldsa/
 
       - name: Test core 32-bit (GOARCH=386)
         run: GOWORK=off GOARCH=386 go test -count=1 ./...

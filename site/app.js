@@ -668,12 +668,12 @@
     const installModes = {
       all: {
         cmd: "curl -fsSL https://k-mosaic.21no.de/install.sh | sh -s -- --all",
-        meta: "Linux \u00B7 macOS (CLI + kTerminalUI TUI, SHA-256 verified)",
+        meta: "Linux \u00B7 macOS (CLI + kTerminalUI TUI \u00B7 SHA-256 integrity-checked \u00B7 SLSA attested)",
         tabId: "install-tab-all"
       },
       cli: {
         cmd: "curl -fsSL https://k-mosaic.21no.de/install.sh | sh",
-        meta: "Linux \u00B7 macOS \u00B7 FreeBSD \u00B7 Windows (14 targets, SHA-256 verified)",
+        meta: "Linux \u00B7 macOS \u00B7 FreeBSD \u00B7 Windows (14 targets \u00B7 SHA-256 integrity-checked \u00B7 SLSA attested)",
         tabId: "install-tab-cli"
       },
       go: {

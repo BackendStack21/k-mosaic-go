@@ -49,6 +49,9 @@ tmp/
 # Keep go.mod and go.sum tracked
 # (do not ignore them)
 
+# Ignore local secret key files
+*.sk
+
 # Ignore local CLI/TUI tool binaries (anchored: source directories share the same names)
 /k-mosaic-cli
 /cmd/k-mosaic-cli/k-mosaic-cli

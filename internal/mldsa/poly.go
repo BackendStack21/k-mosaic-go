@@ -229,6 +229,11 @@ func sampleEta(p *poly, rhoPrime *[64]byte, nonce uint16, eta int32) {
 
 // sampleInBall samples a sparse polynomial c with exactly tau coefficients in {-1, +1}
 // per FIPS 204 Algorithm 29.
+//
+// Array reads/writes use a constant-time linear scan over indices 0..i so
+// rejected signing attempts do not perform secret-indexed cache accesses (C-1).
+// Note: rejection sampling j <= i from SHAKE256(cTilde) still consumes variable
+// SHAKE output per FIPS 204 Algorithm 29.
 func sampleInBall(c *poly, cTilde []byte, tau int) {
 	ct.WipeInt32(c[:])
 	xof := sha3.NewSHAKE256()
@@ -254,9 +259,26 @@ func sampleInBall(c *poly, cTilde []byte, tau int) {
 				break
 			}
 		}
-		c[i] = c[j]
-		c[j] = 1 - 2*int32(signs&1)
+		signVal := 1 - 2*int32(signs&1)
 		signs >>= 1
+
+		// Constant-time read of c[j] without secret-indexed array access.
+		var cj int32
+		for k := 0; k <= i; k++ {
+			diff := uint32(k ^ j)
+			// mask = 0xffffffff iff k == j, else 0x00000000.
+			isZero := ((diff | -diff) >> 31) ^ 1
+			mask := -int32(isZero)
+			cj |= c[k] & mask
+		}
+		c[i] = cj
+		// Constant-time write c[j] = signVal (handles j == i identically).
+		for k := 0; k <= i; k++ {
+			diff := uint32(k ^ j)
+			isZero := ((diff | -diff) >> 31) ^ 1
+			mask := -int32(isZero)
+			c[k] = (c[k] &^ mask) | (signVal & mask)
+		}
 	}
 }
 

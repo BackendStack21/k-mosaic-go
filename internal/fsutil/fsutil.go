@@ -17,13 +17,80 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
+	"unicode/utf8"
 )
 
 const (
 	wireHeaderSize   = 16
 	wireTypeEnvelope = 4
 )
+
+var (
+	pendingTempsMu sync.Mutex
+	pendingTemps   = make(map[string]bool) // tmpPath -> secret
+)
+
+func registerTemp(path string, secret bool) {
+	pendingTempsMu.Lock()
+	pendingTemps[path] = secret
+	pendingTempsMu.Unlock()
+}
+
+func unregisterTemp(path string) {
+	pendingTempsMu.Lock()
+	delete(pendingTemps, path)
+	pendingTempsMu.Unlock()
+}
+
+// CleanupPendingTempFiles truncates (when secret) and removes any in-flight
+// .kmosaic-tmp-* files created by WriteFileAtomic. Safe to call from signal
+// handlers or shutdown paths (A-4).
+func CleanupPendingTempFiles() {
+	pendingTempsMu.Lock()
+	snapshot := make(map[string]bool, len(pendingTemps))
+	for p, sec := range pendingTemps {
+		snapshot[p] = sec
+		delete(pendingTemps, p)
+	}
+	pendingTempsMu.Unlock()
+
+	for p, sec := range snapshot {
+		if sec {
+			if f, err := os.OpenFile(p, os.O_WRONLY, 0); err == nil {
+				_ = f.Truncate(0)
+				_ = f.Close()
+			}
+		}
+		_ = os.Remove(p)
+	}
+}
+
+// SanitizeTerminal strips C0/C1 control bytes (including ESC/CSI/OSC sequences),
+// Unicode BiDi overrides, and invalid UTF-8 sequences from strings before
+// writing filenames or error messages to a terminal (A-6).
+func SanitizeTerminal(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && size == 1 {
+			b.WriteByte('?')
+			i++
+			continue
+		}
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) ||
+			r == 0x061C || r == 0x200E || r == 0x200F ||
+			(r >= 0x202A && r <= 0x202E) || (r >= 0x2066 && r <= 0x2069) {
+			b.WriteByte('?')
+		} else {
+			b.WriteRune(r)
+		}
+		i += size
+	}
+	return b.String()
+}
 
 // WipeBytes overwrites b with zeros in a non-inlined loop so secret material
 // is scrubbed on error paths without relying on external imports.
@@ -251,6 +318,7 @@ func WriteFileAtomic(path string, data []byte, secret, force bool) error {
 	if f == nil {
 		return fmt.Errorf("failed to create temporary file in %q", dir)
 	}
+	registerTemp(tmpPath, secret)
 
 	cleanup := func() {
 		if secret {
@@ -258,6 +326,14 @@ func WriteFileAtomic(path string, data []byte, secret, force bool) error {
 		}
 		_ = f.Close()
 		_ = os.Remove(tmpPath)
+		unregisterTemp(tmpPath)
+	}
+
+	if secret {
+		if err := restrictSecretFileACL(tmpPath); err != nil {
+			cleanup()
+			return fmt.Errorf("failed to restrict secret file permissions on %q: %w", path, err)
+		}
 	}
 
 	if _, err := f.Write(data); err != nil {
@@ -270,23 +346,28 @@ func WriteFileAtomic(path string, data []byte, secret, force bool) error {
 	}
 	if err := f.Close(); err != nil {
 		_ = os.Remove(tmpPath)
+		unregisterTemp(tmpPath)
 		return err
 	}
 
 	if force {
 		if lst, err := os.Lstat(path); err == nil && !lst.Mode().IsRegular() {
 			_ = os.Remove(tmpPath)
+			unregisterTemp(tmpPath)
 			return fmt.Errorf("refusing to overwrite non-regular file or symlink %q", path)
 		}
 		if err := os.Rename(tmpPath, path); err != nil {
 			_ = os.Remove(tmpPath)
+			unregisterTemp(tmpPath)
 			return err
 		}
+		unregisterTemp(tmpPath)
 		return nil
 	}
 
 	if err := os.Link(tmpPath, path); err != nil {
 		_ = os.Remove(tmpPath)
+		unregisterTemp(tmpPath)
 		if errors.Is(err, os.ErrExist) {
 			return fmt.Errorf("refusing to overwrite existing file %q (enable force to overwrite)", path)
 		}
@@ -296,10 +377,12 @@ func WriteFileAtomic(path string, data []byte, secret, force bool) error {
 		return err
 	}
 	if err := os.Remove(tmpPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		unregisterTemp(tmpPath)
 		if secret {
 			return fmt.Errorf("wrote %q but failed to remove temporary link %q: %w", path, tmpPath, err)
 		}
 	}
+	unregisterTemp(tmpPath)
 	return nil
 }
 
@@ -311,12 +394,22 @@ func writeFileExclDirect(path string, data []byte, mode os.FileMode, secret bool
 		}
 		return err
 	}
+	registerTemp(path, secret)
+	if secret {
+		if err := restrictSecretFileACL(path); err != nil {
+			_ = f.Close()
+			_ = os.Remove(path)
+			unregisterTemp(path)
+			return fmt.Errorf("failed to restrict secret file permissions on %q: %w", path, err)
+		}
+	}
 	if _, err := f.Write(data); err != nil {
 		if secret {
 			_ = f.Truncate(0)
 		}
 		_ = f.Close()
 		_ = os.Remove(path)
+		unregisterTemp(path)
 		return err
 	}
 	if err := f.Sync(); err != nil {
@@ -325,7 +418,10 @@ func writeFileExclDirect(path string, data []byte, mode os.FileMode, secret bool
 		}
 		_ = f.Close()
 		_ = os.Remove(path)
+		unregisterTemp(path)
 		return err
 	}
-	return f.Close()
+	err = f.Close()
+	unregisterTemp(path)
+	return err
 }

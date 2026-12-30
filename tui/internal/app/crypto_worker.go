@@ -2,10 +2,13 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -440,13 +443,14 @@ func runKeygen(ctx context.Context, req OpRequest, res OpResult) OpResult {
 		res.Err = "operation cancelled"
 		return res
 	}
-	if err := fsutil.WriteFileAtomic(req.OutPath2, skBytes, true, req.Force); err != nil {
+	// Write PK first so a bad PK path never overwrites or destroys an existing SK (A-5).
+	if err := fsutil.WriteFileAtomic(req.OutPath, pkBytes, false, req.Force); err != nil {
 		res.Err = SanitizeDisplay(err.Error(), 200)
 		return res
 	}
-	if err := fsutil.WriteFileAtomic(req.OutPath, pkBytes, false, req.Force); err != nil {
+	if err := fsutil.WriteFileAtomic(req.OutPath2, skBytes, true, req.Force); err != nil {
 		if !req.Force {
-			_ = os.Remove(req.OutPath2)
+			_ = os.Remove(req.OutPath)
 		}
 		res.Err = SanitizeDisplay(err.Error(), 200)
 		return res
@@ -494,7 +498,7 @@ func runSeal(ctx context.Context, req OpRequest, res OpResult, done, total *atom
 		return res
 	}
 	defer fsutil.WipeBytes(pt)
-	env, err := kem.Seal(ek, pt, []byte(req.AAD))
+	env, err := kem.SealWithPolicy(ek, pt, []byte(req.AAD), req.Policy)
 	if err != nil {
 		res.Err = SanitizeDisplay(err.Error(), 200)
 		return res
@@ -556,7 +560,7 @@ func runOpen(ctx context.Context, req OpRequest, res OpResult, done, total *atom
 		res.Err = SanitizeDisplay(err.Error(), 200)
 		return res
 	}
-	pt, err := kem.Open(dk, env, []byte(req.AAD))
+	pt, err := kem.OpenWithPolicy(dk, env, []byte(req.AAD), req.Policy)
 	if err != nil {
 		res.Err = SanitizeDisplay(err.Error(), 200)
 		return res
@@ -589,7 +593,7 @@ func runEncaps(ctx context.Context, req OpRequest, res OpResult) OpResult {
 		res.Err = SanitizeDisplay(err.Error(), 200)
 		return res
 	}
-	ctBytes, ss, err := kem.Encapsulate(ek)
+	ctBytes, ss, err := kem.EncapsulateWithPolicy(ek, req.Policy)
 	if err != nil {
 		res.Err = SanitizeDisplay(err.Error(), 200)
 		return res
@@ -600,13 +604,13 @@ func runEncaps(ctx context.Context, req OpRequest, res OpResult) OpResult {
 		res.Err = "operation cancelled"
 		return res
 	}
-	if err := fsutil.WriteFileAtomic(req.OutPath2, ss, true, req.Force); err != nil {
+	if err := fsutil.WriteFileAtomic(req.OutPath, ctBytes, false, req.Force); err != nil {
 		res.Err = SanitizeDisplay(err.Error(), 200)
 		return res
 	}
-	if err := fsutil.WriteFileAtomic(req.OutPath, ctBytes, false, req.Force); err != nil {
+	if err := fsutil.WriteFileAtomic(req.OutPath2, ss, true, req.Force); err != nil {
 		if !req.Force {
-			_ = os.Remove(req.OutPath2)
+			_ = os.Remove(req.OutPath)
 		}
 		res.Err = SanitizeDisplay(err.Error(), 200)
 		return res
@@ -641,7 +645,7 @@ func runDecaps(ctx context.Context, req OpRequest, res OpResult) OpResult {
 		res.Err = SanitizeDisplay(err.Error(), 200)
 		return res
 	}
-	ss, err := kem.Decapsulate(dk, ctBytes)
+	ss, err := kem.DecapsulateWithPolicy(dk, ctBytes, req.Policy)
 	if err != nil {
 		res.Err = SanitizeDisplay(err.Error(), 200)
 		return res
@@ -689,7 +693,7 @@ func runSign(ctx context.Context, req OpRequest, res OpResult, done, total *atom
 	if total != nil {
 		total.Store(st.Size())
 	}
-	sig, err := sign.SignStream(sk, &ctxReader{ctx: ctx, r: f, done: done}, []byte(req.Context))
+	sig, err := sign.SignStreamWithPolicy(sk, &ctxReader{ctx: ctx, r: f, done: done}, []byte(req.Context), req.Policy)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			res.Cancelled = true
@@ -740,7 +744,7 @@ func runVerify(ctx context.Context, req OpRequest, res OpResult, done, total *at
 	if total != nil {
 		total.Store(st.Size())
 	}
-	ok, err := sign.VerifyStreamErr(vk, &ctxReader{ctx: ctx, r: f, done: done}, []byte(req.Context), sigBytes)
+	ok, err := sign.VerifyStreamErrWithPolicy(vk, &ctxReader{ctx: ctx, r: f, done: done}, []byte(req.Context), sigBytes, req.Policy)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			res.Cancelled = true
@@ -753,11 +757,14 @@ func runVerify(ctx context.Context, req OpRequest, res OpResult, done, total *at
 	res.SuiteName = vk.Info().Name
 	res.BytesProcessed = st.Size()
 	res.Verified = ok
+	fpSum := sha256.Sum256(vk.Bytes())
+	fpHex := hex.EncodeToString(fpSum[:8])
+	keyLabel := SanitizeDisplay(filepath.Base(req.KeyPath), 48)
 	if !ok {
-		res.Err = fmt.Sprintf("SIGNATURE INVALID (%s, 0x%04x)", vk.Info().Name, uint16(vk.SuiteID()))
+		res.Err = fmt.Sprintf("SIGNATURE INVALID (%s · key=%s [sha256:%s])", vk.Info().Name, keyLabel, fpHex)
 		return res
 	}
-	res.Summary = fmt.Sprintf("VALID %s signature over %s", vk.Info().Name, FormatBytes(st.Size()))
+	res.Summary = fmt.Sprintf("VALID %s over %s · key=%s [sha256:%s]", vk.Info().Name, FormatBytes(st.Size()), keyLabel, fpHex)
 	return res
 }
 

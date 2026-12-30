@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/BackendStack21/k-mosaic-go/tui/v3/internal/fsutil"
+	"github.com/BackendStack21/k-mosaic-go/v3/sign"
 	"github.com/BackendStack21/k-mosaic-go/v3/suite"
 	"github.com/BackendStack21/k-mosaic-go/v3/wire"
 	ktui "github.com/BackendStack21/kTerminalUI"
@@ -420,5 +422,63 @@ func TestTUIEventLoopLatencyDuringSLHDSA(t *testing.T) {
 	time.Sleep(30 * time.Millisecond)
 	if got := runtime.NumGoroutine(); got > baseGoroutines+4 {
 		t.Fatalf("goroutine leak: got %d, baseline %d", got, baseGoroutines)
+	}
+}
+
+func TestTUISecurityRegressions_NoAutoVerifyKeyAndFingerprint(t *testing.T) {
+	dir := t.TempDir()
+	// Attacker drops a signed release + attacker's own .pk into the same folder.
+	vk, sk, err := sign.GenerateKey(suite.SIG_L3_FIPS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sk.Close()
+	msgPath := filepath.Join(dir, "release.bin")
+	if err := os.WriteFile(msgPath, []byte("malicious payload"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sigBytes, err := sign.Sign(sk, []byte("malicious payload"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sigPath := msgPath + ".sig"
+	if err := os.WriteFile(sigPath, sigBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pkPath := filepath.Join(dir, "attacker.pk")
+	if err := os.WriteFile(pkPath, vk.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// A-1 defense 1: FindUniqueMatchingKey MUST NEVER auto-return public keys.
+	if got := FindUniqueMatchingKey(dir, wire.TypeSignPublicKey, suite.SIG_L3_FIPS); got != "" {
+		t.Fatalf("A-1 regression: FindUniqueMatchingKey returned untrusted verify PK %q", got)
+	}
+	if got := FindUniqueMatchingKey(dir, wire.TypeKEMPublicKey, suite.KEM_L5_STD); got != "" {
+		t.Fatalf("A-1 regression: FindUniqueMatchingKey returned untrusted KEM PK %q", got)
+	}
+
+	// A-1 defense 2: jumpVaultToVerify on release.bin.sig MUST leave sigKey empty.
+	a := New(Config{WorkDir: dir, TuiVersion: "3.0.0-test"})
+	defer a.Close()
+	p := ProbeFile(sigPath, a.policy)
+	a.jumpVaultToVerify(p)
+	if a.sigKey.Text != "" {
+		t.Fatalf("A-1 regression: jumpVaultToVerify auto-populated sigKey=%q", a.sigKey.Text)
+	}
+
+	// A-1 defense 3: explicit RunOp(OpVerify) MUST display key basename + sha256 fingerprint.
+	res := RunOp(context.Background(), OpRequest{
+		Kind:    OpVerify,
+		KeyPath: pkPath,
+		InPath:  msgPath,
+		OutPath: sigPath,
+		Policy:  suite.Policy{},
+	}, nil, nil)
+	if res.Err != "" || !res.Verified {
+		t.Fatalf("explicit verify failed: err=%q verified=%v", res.Err, res.Verified)
+	}
+	if !strings.Contains(res.Summary, "key=attacker.pk") || !strings.Contains(res.Summary, "[sha256:") {
+		t.Fatalf("A-1 regression: Verify banner missing key identity/fingerprint: %q", res.Summary)
 	}
 }
