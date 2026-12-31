@@ -1,7 +1,7 @@
 {
-  "name": "kMOSAIC v3 — Post-Quantum Cryptography for Go",
+  "name": "kMOSAIC v3 — Post-Quantum Composite Cryptography in Go",
   "short_name": "kMOSAIC v3",
-  "description": "Pure-Go 1.24+, zero-external-dependency post-quantum composite cryptography library, CLI, and kTerminalUI TUI.",
+  "description": "Pure Go 1.24+ post-quantum cryptography with zero dependencies: ML-KEM/FrodoKEM + HQC KEMs, CMT-4 envelopes, FIPS 204+205 signatures, CLI & kTerminalUI TUI.",
   "start_url": "/",
   "scope": "/",
   "display": "minimal-ui",
