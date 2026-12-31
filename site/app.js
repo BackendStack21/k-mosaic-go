@@ -8,22 +8,22 @@
         {
           pill: "00:00 Intro",
           time: 0,
-          caption: "40-second walkthrough captured from the real compiled k-mosaic-cli and k-mosaic-tui (first-party kTerminalUI) v3.0.1 binaries with synthesized stereo SFX."
+          caption: "29-second split-pane CLI walkthrough of Alice & Bob exchanging a post-quantum encrypted message with k-mosaic-cli v3.0.1 and stereo SFX."
         },
         {
-          pill: "00:05 Hardened CLI",
-          time: 4.6,
-          caption: "Category 5 ML-KEM-1024 + HQC-256 keygen (0600 atomic SK), KMOS3-Envelope seal with AAD, and 32 B Wire v5 header inspection."
+          pill: "00:03 Bob Keygen",
+          time: 2.8,
+          caption: "Bob generates a Category 5 ML-KEM-1024 + HQC-256 keypair (bob.sk is 208 B, mode 0600) and sends bob.pk (8,829 B) across the untrusted wire."
         },
         {
-          pill: "00:18 TUI Vault & Open",
-          time: 17.8,
-          caption: "k-mosaic-tui inspects vault.sk reading 16 B only (never the master seed), context-jumps with [o] to auto-pair vault.sk + ledger.kmos, and decrypts in-place."
+          pill: "00:09 Alice Seal",
+          time: 9.4,
+          caption: "Alice creates msg.txt, seals it under bob.pk into a key-committing Wire v5 envelope (msg.kmos, 16,128 B), and transmits it to Bob."
         },
         {
-          pill: "00:26 FIPS Verify & Policy",
-          time: 26.0,
-          caption: "Explicit-key streaming FIPS 204+205 verification showing the trusted key SHA-256 fingerprint, followed by live suite.Policy enforcement toggling NIST L5 and Finalized FIPS Only."
+          pill: "00:18 Bob Open",
+          time: 18.2,
+          caption: "Bob decapsulates both orthogonal legs, verifies AES-256-GCM + CMT-4 unconditionally, writes 0600 out.txt, and reads the verified plaintext."
         }
       ]
     },
@@ -318,7 +318,7 @@
       if (counter) {
         if (isVideo) {
           const cur = promoVideo ? promoVideo.currentTime : 0;
-          const dur = promoVideo && Number.isFinite(promoVideo.duration) && promoVideo.duration > 0 ? promoVideo.duration : 40;
+          const dur = promoVideo && Number.isFinite(promoVideo.duration) && promoVideo.duration > 0 ? promoVideo.duration : 29.4;
           counter.textContent = fmtSec(cur) + " / " + fmtSec(dur);
         } else {
           counter.textContent = "Step " + (stepIdx + 1) + " / 4";

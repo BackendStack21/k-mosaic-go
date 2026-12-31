@@ -44,7 +44,7 @@
   <meta name="twitter:image" content="https://k-mosaic.21no.de/og.png">
   <meta name="twitter:image:alt" content="kMOSAIC v3 — Orthogonal post-quantum cryptography in pure Go with zero external dependencies.">
 
-  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"SoftwareSourceCode","@id":"https://k-mosaic.21no.de/#software","name":"kMOSAIC v3","alternateName":"k-mosaic-go","description":"Pure-Go 1.24+, zero-external-dependency post-quantum composite cryptography library, hardened CLI (k-mosaic-cli), and interactive kTerminalUI TUI (k-mosaic-tui) implementing Wire Format v5 orthogonal KEMs (D-SKEM), CMT-4 key-committing envelopes, and finalized NIST FIPS 204+205 chained signatures (TE-SIG).","url":"https://k-mosaic.21no.de/","image":"https://k-mosaic.21no.de/og.png","codeRepository":"https://github.com/BackendStack21/k-mosaic-go","programmingLanguage":"Go","runtimePlatform":"Go 1.24+","softwareVersion":"3.0.1","license":"https://opensource.org/licenses/MIT","author":{"@type":"Organization","@id":"https://21no.de/#org","name":"21no.de","url":"https://21no.de/"},"publisher":{"@id":"https://21no.de/#org"}},{"@type":"SoftwareApplication","name":"k-mosaic-cli & k-mosaic-tui","applicationCategory":"SecurityApplication","applicationSubCategory":"Post-Quantum Cryptography","operatingSystem":"Linux, macOS, FreeBSD, Windows","softwareVersion":"3.0.1","url":"https://k-mosaic.21no.de/","downloadUrl":"https://github.com/BackendStack21/k-mosaic-go/releases/latest","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"publisher":{"@id":"https://21no.de/#org"}},{"@type":"VideoObject","name":"kMOSAIC v3 CLI and kTerminalUI TUI Demo","description":"40-second walkthrough of k-mosaic-cli and k-mosaic-tui v3.0.1 demonstrating Category 5 keygen, KMOS3-Envelope seal/open, explicit-key FIPS 204+205 verification with SHA-256 fingerprint, and live suite.Policy enforcement.","thumbnailUrl":"https://k-mosaic.21no.de/media/kmosaic-v3-promo-poster.jpg","contentUrl":"https://k-mosaic.21no.de/media/kmosaic-v3-promo.mp4","uploadDate":"2026-12-30","duration":"PT40S","publisher":{"@id":"https://21no.de/#org"}}]}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"SoftwareSourceCode","@id":"https://k-mosaic.21no.de/#software","name":"kMOSAIC v3","alternateName":"k-mosaic-go","description":"Pure-Go 1.24+, zero-external-dependency post-quantum composite cryptography library, hardened CLI (k-mosaic-cli), and interactive kTerminalUI TUI (k-mosaic-tui) implementing Wire Format v5 orthogonal KEMs (D-SKEM), CMT-4 key-committing envelopes, and finalized NIST FIPS 204+205 chained signatures (TE-SIG).","url":"https://k-mosaic.21no.de/","image":"https://k-mosaic.21no.de/og.png","codeRepository":"https://github.com/BackendStack21/k-mosaic-go","programmingLanguage":"Go","runtimePlatform":"Go 1.24+","softwareVersion":"3.0.1","license":"https://opensource.org/licenses/MIT","author":{"@type":"Organization","@id":"https://21no.de/#org","name":"21no.de","url":"https://21no.de/"},"publisher":{"@id":"https://21no.de/#org"}},{"@type":"SoftwareApplication","name":"k-mosaic-cli & k-mosaic-tui","applicationCategory":"SecurityApplication","applicationSubCategory":"Post-Quantum Cryptography","operatingSystem":"Linux, macOS, FreeBSD, Windows","softwareVersion":"3.0.1","url":"https://k-mosaic.21no.de/","downloadUrl":"https://github.com/BackendStack21/k-mosaic-go/releases/latest","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"publisher":{"@id":"https://21no.de/#org"}},{"@type":"VideoObject","name":"kMOSAIC v3 CLI Demo — Alice & Bob Post-Quantum Exchange","description":"29-second split-pane CLI walkthrough showing Bob generating Category 5 ML-KEM-1024 + HQC-256 keys, sharing bob.pk across an untrusted wire, Alice sealing msg.kmos with CMT-4 key commitment, and Bob decrypting the verified plaintext.","thumbnailUrl":"https://k-mosaic.21no.de/media/kmosaic-v3-promo-poster.jpg","contentUrl":"https://k-mosaic.21no.de/media/kmosaic-v3-promo.mp4","uploadDate":"2026-12-30","duration":"PT29S","publisher":{"@id":"https://21no.de/#org"}}]}</script>
 
   <!-- 21no.de Central CDN — Fonts & Signal/Blueprint Design System -->
   <link rel="stylesheet" href="https://assets.21no.de/fonts/fonts.css">
@@ -116,12 +116,12 @@
           </div>
         </div>
 
-        <!-- Interactive Hero Stage: 40s CLI + TUI Promo Video & Animated Flow Diagrams -->
+        <!-- Interactive Hero Stage: 29s Alice & Bob CLI Promo Video & Animated Flow Diagrams -->
         <div class="flow-stage panel panel-glow" role="region" aria-label="kMOSAIC v3 promo video and interactive cryptographic flows">
           <div class="flow-stage-head">
             <div class="flow-mode-tabs" role="tablist" aria-label="Select hero showcase view">
               <button type="button" class="flow-mode-btn" role="tab" id="flow-tab-video" aria-controls="flow-canvas" aria-selected="true" tabindex="0" data-flow-mode="video">
-                CLI + TUI Demo (40s)
+                CLI Demo: Alice &amp; Bob (29s)
               </button>
               <button type="button" class="flow-mode-btn" role="tab" id="flow-tab-kem" aria-controls="flow-canvas" aria-selected="false" tabindex="-1" data-flow-mode="kem">
                 KEM &amp; Envelope (D-SKEM)
@@ -131,13 +131,13 @@
               </button>
             </div>
             <div class="flow-controls">
-              <span class="flow-step-counter" id="flow-step-counter">00:00 / 00:40</span>
+              <span class="flow-step-counter" id="flow-step-counter">00:00 / 00:29</span>
               <button type="button" class="flow-ctrl-btn" id="flow-toggle-play" aria-pressed="false" aria-label="Play promo video">Play</button>
             </div>
           </div>
 
           <div class="flow-canvas is-video" id="flow-canvas" role="tabpanel" aria-labelledby="flow-tab-video">
-            <!-- 40s CLI + TUI Promo Video -->
+            <!-- 29s Alice & Bob CLI Promo Video -->
             <div class="hero-video-wrap" id="hero-video-wrap">
               <video
                 class="hero-video"
@@ -146,10 +146,10 @@
                 playsinline
                 preload="metadata"
                 poster="media/kmosaic-v3-promo-poster.jpg"
-                aria-label="40-second kMOSAIC v3 CLI and kTerminalUI TUI promo video with sound effects"
+                aria-label="29-second kMOSAIC v3 Alice and Bob split-pane CLI promo video with stereo sound effects"
               >
                 <source src="media/kmosaic-v3-promo.mp4" type="video/mp4">
-                Your browser does not support embedded MP4 playback. <a href="media/kmosaic-v3-promo.mp4">Download the 40s promo video</a>.
+                Your browser does not support embedded MP4 playback. <a href="media/kmosaic-v3-promo.mp4">Download the 29s promo video</a>.
               </video>
             </div>
 
@@ -361,12 +361,12 @@
           <div class="flow-footer">
             <div class="flow-steps-bar" role="group" aria-label="Jump to demo chapter or flow step">
               <button type="button" class="flow-step-pill" data-flow-step="0" aria-pressed="true">00:00 Intro</button>
-              <button type="button" class="flow-step-pill" data-flow-step="1" aria-pressed="false">00:05 Hardened CLI</button>
-              <button type="button" class="flow-step-pill" data-flow-step="2" aria-pressed="false">00:18 TUI Vault &amp; Open</button>
-              <button type="button" class="flow-step-pill" data-flow-step="3" aria-pressed="false">00:26 FIPS Verify &amp; Policy</button>
+              <button type="button" class="flow-step-pill" data-flow-step="1" aria-pressed="false">00:03 Bob Keygen</button>
+              <button type="button" class="flow-step-pill" data-flow-step="2" aria-pressed="false">00:09 Alice Seal</button>
+              <button type="button" class="flow-step-pill" data-flow-step="3" aria-pressed="false">00:18 Bob Open</button>
             </div>
             <p class="flow-caption" id="flow-caption">
-              40-second walkthrough captured from the real compiled k-mosaic-cli and k-mosaic-tui (first-party kTerminalUI) v3.0.1 binaries with synthesized stereo SFX.
+              29-second split-pane CLI walkthrough of Alice &amp; Bob exchanging a post-quantum encrypted message with k-mosaic-cli v3.0.1 and stereo SFX.
             </p>
           </div>
         </div>
