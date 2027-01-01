@@ -102,14 +102,15 @@ func main() {
 ## CLI & TUI Quick Reference
 
 - `k-mosaic-cli keygen -type kem|sig -suite <name> -pk <file> -sk <file> [-force]`
-- `k-mosaic-cli seal -pk <file> -in <file> -out <file> [-aad <str>|-aad-file <file>]`
+- `k-mosaic-cli seal -pk <file> -in <file> -out <file> [-aad <str>|-aad-file <file>] [-delete [-passes 1..32] [-zero] [-allow-hardlinks]]`
 - `k-mosaic-cli open -sk <file> -in <file> -out <file> [-aad <str>|-aad-file <file>] [-max-size <bytes>]`
 - `k-mosaic-cli encaps -pk <file> -ct <file> -ss <file>` / `decaps -sk <file> -ct <file> -ss <file>`
 - `k-mosaic-cli sign -sk <file> -in <file> -sig <file> [-ctx <str>|-ctx-file <file>]`
 - `k-mosaic-cli verify -pk <file> -in <file> -sig <file> [-ctx <str>|-ctx-file <file>]` (prints trusted key SHA-256 fingerprint)
 - `k-mosaic-cli inspect <file>` (reads 16 B / 32 B header only, never touches secrets)
+- `k-mosaic-cli safe-delete -yes [-passes 1..32] [-zero] [-allow-hardlinks] <file> [file...]` (in-place ephemeral AES-256-CTR encrypt, wipe key, obfuscate name, unlink)
 - `k-mosaic-cli suites` / `k-mosaic-cli version`
-- `k-mosaic-tui [dir]` — interactive 5-tab terminal UI (`1:Vault`, `2:Keygen`, `3:Envelope`, `4:Sign`, `5:Suites`) with zero secret persistence and explicit verification key selection.
+- `k-mosaic-tui [dir]` — interactive 5-tab terminal UI (`1:Vault` with `[x]` safe-delete modal, `2:Keygen`, `3:Envelope` with `Alt+D` safe-delete plaintext after verified Seal, `4:Sign`, `5:Suites`) with zero secret persistence and explicit verification key selection.
 
 ## Docs
 

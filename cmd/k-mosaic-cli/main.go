@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -25,7 +26,7 @@ import (
 )
 
 // cliVersion is overridden at release build time via -ldflags "-X main.cliVersion=...".
-var cliVersion = "3.0.1"
+var cliVersion = "3.1.0"
 
 const (
 	maxFixedObjSize    = 64 * 1024         // All fixed Wire v5 PK/CT/Sig objects are <= 54,691 B
@@ -41,6 +42,13 @@ func (e usageError) Unwrap() error { return e.err }
 func usageErrorf(format string, args ...any) error {
 	return usageError{err: fmt.Errorf(format, args...)}
 }
+
+// partialDeleteError signals that seal succeeded and verified the ciphertext on
+// disk, but safe-deleting the source plaintext failed (exit code 3).
+type partialDeleteError struct{ err error }
+
+func (e partialDeleteError) Error() string { return e.err.Error() }
+func (e partialDeleteError) Unwrap() error { return e.err }
 
 func main() {
 	// Ensure Ctrl+C / SIGTERM scrubs and removes any in-flight .kmosaic-tmp-* files (A-4).
@@ -82,6 +90,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		err = cmdVerify(rest, stdout, stderr)
 	case "inspect":
 		err = cmdInspect(rest, stdout, stderr)
+	case "safe-delete":
+		err = cmdSafeDelete(rest, stdout, stderr)
 	case "version", "-version", "--version":
 		fmt.Fprintf(stdout, "k-mosaic-cli v%s (Wire Format v%d)\n", cliVersion, wire.Version)
 		return 0
@@ -107,6 +117,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if errors.As(err, &ue) {
 			return 2
 		}
+		var pde partialDeleteError
+		if errors.As(err, &pde) {
+			return 3
+		}
 		return 1
 	}
 	return 0
@@ -119,16 +133,17 @@ Usage:
   k-mosaic-cli <command> [flags]
 
 Commands:
-  suites    List all registered v3 KEM and Signature cipher suites
-  keygen    Generate a KEM or Signature keypair (208 B Wire v5 secret key)
-  encaps    Encapsulate a 32-byte shared key under a KEM public key (D-SKEM)
-  decaps    Decapsulate a 32-byte shared key using a KEM secret key (D-SKEM)
-  seal      Encrypt and authenticate a file into a KMOS3-Envelope (AES-256-GCM + CTX)
-  open      Decrypt and authenticate a KMOS3-Envelope
-  sign      Sign a file in a single streaming pass (TE-SIG)
-  verify    Verify a TE-SIG signature over a file in a single streaming pass
-  inspect   Inspect and validate a Wire Format v5 file header without reading secret payloads
-  version   Print version information
+  suites       List all registered v3 KEM and Signature cipher suites
+  keygen       Generate a KEM or Signature keypair (208 B Wire v5 secret key)
+  encaps       Encapsulate a 32-byte shared key under a KEM public key (D-SKEM)
+  decaps       Decapsulate a 32-byte shared key using a KEM secret key (D-SKEM)
+  seal         Encrypt and authenticate a file into a KMOS3-Envelope (optional -delete)
+  open         Decrypt and authenticate a KMOS3-Envelope
+  sign         Sign a file in a single streaming pass (TE-SIG)
+  verify       Verify a TE-SIG signature over a file in a single streaming pass
+  inspect      Inspect and validate a Wire Format v5 file header without reading secret payloads
+  safe-delete  Encrypt file(s) in place with an ephemeral key, wipe key, obfuscate name, and unlink
+  version      Print version information
 
 Run "k-mosaic-cli <command> -h" for command-specific flags.
 `, cliVersion)
@@ -437,6 +452,10 @@ func cmdSeal(args []string, stdout, stderr io.Writer) error {
 	minCat := fs.Int("min-cat", 3, "minimum NIST category policy (3 or 5)")
 	finalizedOnly := fs.Bool("finalized-only", false, "require finalized standards only")
 	force := fs.Bool("force", false, "overwrite existing output file")
+	delInput := fs.Bool("delete", false, "safe-delete -in plaintext after sealing and verifying -out on disk")
+	passes := fs.Int("passes", 1, "encrypt-overwrite passes when -delete is set (1..32)")
+	zeroPass := fs.Bool("zero", false, "append final zero-fill pass when -delete is set")
+	allowHardlinks := fs.Bool("allow-hardlinks", false, "allow -delete on hardlinked input files (nlink > 1)")
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
@@ -446,8 +465,19 @@ func cmdSeal(args []string, stdout, stderr io.Writer) error {
 	if *maxSize <= 0 || uint64(*maxSize) > combiner.MaxPlaintextSize {
 		return usageErrorf("invalid -max-size %d (must be in [1, %d])", *maxSize, combiner.MaxPlaintextSize)
 	}
+	if *passes < 1 || *passes > fsutil.MaxSafeDeletePasses {
+		return usageErrorf("invalid -passes %d (must be in [1, %d])", *passes, fsutil.MaxSafeDeletePasses)
+	}
 	if samePath(*pkPath, *outPath) || samePath(*inPath, *outPath) {
 		return usageErrorf("-out must not refer to the same file as -pk or -in")
+	}
+	if *delInput {
+		if samePath(*inPath, *pkPath) || (*aadFile != "" && samePath(*inPath, *aadFile)) {
+			return usageErrorf("-in must not refer to the same file as -pk or -aad-file when -delete is set")
+		}
+		if _, _, err := fsutil.PreflightSafeDelete(*inPath, *allowHardlinks); err != nil {
+			return err
+		}
 	}
 	aad, err := resolveBytesInput(*aadStr, *aadFile, "aad", maxAADFileSize)
 	if err != nil {
@@ -483,7 +513,43 @@ func cmdSeal(args []string, stdout, stderr io.Writer) error {
 	if err := writeFileAtomic(*outPath, env, false, *force); err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "Sealed %d B under %s -> %s (%d B)\n", len(pt), ek.Info().Name, fsutil.SanitizeTerminal(*outPath), len(env))
+	if !*delInput {
+		fmt.Fprintf(stdout, "Sealed %d B under %s -> %s (%d B)\n", len(pt), ek.Info().Name, fsutil.SanitizeTerminal(*outPath), len(env))
+		return nil
+	}
+
+	// Durable on-disk verification gate before touching source plaintext:
+	// verify exact size + SHA-512 match AND Wire v5 envelope header/suite.
+	if err := fsutil.VerifyFileMatchesBytes(*outPath, env); err != nil {
+		return fmt.Errorf("sealed %q failed on-disk verification (source %q preserved): %w", *outPath, *inPath, err)
+	}
+	hdr, st, err := fsutil.ReadWireHeaderPrefix(*outPath)
+	if err != nil {
+		return fmt.Errorf("sealed %q header re-read failed (source %q preserved): %w", *outPath, *inPath, err)
+	}
+	if len(hdr) > len(env) || !bytes.Equal(hdr, env[:len(hdr)]) {
+		return fmt.Errorf("sealed %q header mismatch on disk (source %q preserved)", *outPath, *inPath)
+	}
+	obj, err := wire.InspectHeaderAndSize(hdr, st.Size(), combiner.MaxPlaintextSize)
+	if err != nil || obj.ObjType != wire.TypeEnvelope || obj.SuiteID != ek.SuiteID() {
+		return fmt.Errorf("sealed %q Wire v5 validation failed (source %q preserved)", *outPath, *inPath)
+	}
+
+	delRes, err := fsutil.SafeDelete(*inPath, fsutil.SafeDeleteOptions{
+		Passes:         *passes,
+		ZeroPass:       *zeroPass,
+		AllowHardlinks: *allowHardlinks,
+	})
+	if err != nil {
+		return partialDeleteError{err: fmt.Errorf("sealed and verified %q, but failed to safe-delete %q: %w", *outPath, *inPath, err)}
+	}
+	if *allowHardlinks && delRes.Nlink > 1 {
+		fmt.Fprintf(stderr, "warning: %s had %d hardlinks; remaining links still reference the overwritten inode\n",
+			fsutil.SanitizeTerminal(*inPath), delRes.Nlink)
+	}
+	fmt.Fprintf(stdout, "Sealed %d B under %s -> %s (%d B); safe-deleted %s (%s)\n",
+		len(pt), ek.Info().Name, fsutil.SanitizeTerminal(*outPath), len(env),
+		fsutil.SanitizeTerminal(*inPath), formatSafeDeleteSummary(delRes))
 	return nil
 }
 
@@ -730,6 +796,58 @@ func cmdInspect(args []string, stdout, stderr io.Writer) error {
 	sInfo, _ := suite.LookupSIG(obj.SuiteID)
 	fmt.Fprintf(stdout, "Object:   %s (type=%d)\nSuite:    %s (0x%04x)\nCategory: NIST L%d (%s)\nLegs:     %s -> %s\nSize:     %d B\n",
 		obj.TypeName, obj.ObjType, sInfo.Name, uint16(sInfo.ID), sInfo.Category, sInfo.Status, sInfo.Leg1Name, sInfo.Leg2Name, obj.FileSize)
+	return nil
+}
+
+func formatSafeDeleteSummary(res fsutil.SafeDeleteResult) string {
+	passWord := "pass"
+	if res.Passes != 1 {
+		passWord = "passes"
+	}
+	if res.ZeroPass {
+		return fmt.Sprintf("%d B, %d %s+zero", res.Bytes, res.Passes, passWord)
+	}
+	return fmt.Sprintf("%d B, %d %s", res.Bytes, res.Passes, passWord)
+}
+
+// cmdSafeDelete performs best-effort cryptographic erasure (encrypt-in-place
+// with an ephemeral destroyed AES-256-CTR key derived via HMAC-SHA-512 XOR
+// SHAKE256, fsync, optional zero pass, truncate, filename obfuscation, unlink).
+func cmdSafeDelete(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("safe-delete", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	yes := fs.Bool("yes", false, "confirm irreversible cryptographic erasure (required)")
+	passes := fs.Int("passes", 1, "number of ephemeral AES-256-CTR overwrite passes (1..32)")
+	zeroPass := fs.Bool("zero", false, "append a final zero-fill overwrite pass before truncating")
+	allowHardlinks := fs.Bool("allow-hardlinks", false, "allow safe-deleting files with hardlink count > 1")
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
+	if fs.NArg() == 0 {
+		return usageErrorf("safe-delete requires at least one file path")
+	}
+	if *passes < 1 || *passes > fsutil.MaxSafeDeletePasses {
+		return usageErrorf("invalid -passes %d (must be in [1, %d])", *passes, fsutil.MaxSafeDeletePasses)
+	}
+	if !*yes {
+		return usageErrorf("safe-delete is irreversible; pass -yes to confirm")
+	}
+	opts := fsutil.SafeDeleteOptions{
+		Passes:         *passes,
+		ZeroPass:       *zeroPass,
+		AllowHardlinks: *allowHardlinks,
+	}
+	for _, target := range fs.Args() {
+		res, err := fsutil.SafeDelete(target, opts)
+		if err != nil {
+			return err
+		}
+		if *allowHardlinks && res.Nlink > 1 {
+			fmt.Fprintf(stderr, "warning: %s had %d hardlinks; remaining links still reference the overwritten inode\n",
+				fsutil.SanitizeTerminal(target), res.Nlink)
+		}
+		fmt.Fprintf(stdout, "Safe-deleted %s (%s)\n", fsutil.SanitizeTerminal(target), formatSafeDeleteSummary(res))
+	}
 	return nil
 }
 

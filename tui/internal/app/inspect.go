@@ -34,6 +34,7 @@ type FileProbe struct {
 	Path       string
 	Kind       ProbeKind
 	Size       int64
+	Nlink      uint64
 	Perm       os.FileMode
 	Mode       os.FileMode
 	ModTime    time.Time
@@ -94,6 +95,9 @@ func ProbeFile(path string, policy suite.Policy) FileProbe {
 	res.Mode = st.Mode()
 	res.Perm = st.Mode().Perm()
 	res.ModTime = st.ModTime()
+	if nlink, ok := fsutil.FileLinkCount(path); ok {
+		res.Nlink = nlink
+	}
 
 	// Check Wire Format v5 magic ("kMOS").
 	if len(hdr) < 4 || hdr[0] != 'k' || hdr[1] != 'M' || hdr[2] != 'O' || hdr[3] != 'S' {

@@ -68,6 +68,7 @@ const (
 	modalFilePicker
 	modalHelp
 	modalLog
+	modalSafeDelete
 )
 
 type suiteRow struct {
@@ -154,15 +155,16 @@ type App struct {
 
 	// Tab 3: Envelope (Seal / Open / Encaps / Decaps)
 	// Distinct envAAD and envSSOut prevent AAD <-> secret-path cross-contamination.
-	envMode     EnvMode
-	envKey      ktui.Input
-	envIn       ktui.Input
-	envOut      ktui.Input
-	envOutDirty bool
-	envAAD      ktui.Input // AAD for Seal/Open
-	envSSOut    ktui.Input // Shared secret output path for Encaps (mode 0600)
-	envForce    bool
-	envFocus    int // 0=key, 1=in, 2=out, 3=aad|ssout, 4=force, 5=run
+	envMode       EnvMode
+	envKey        ktui.Input
+	envIn         ktui.Input
+	envOut        ktui.Input
+	envOutDirty   bool
+	envAAD        ktui.Input // AAD for Seal/Open
+	envSSOut      ktui.Input // Shared secret output path for Encaps (mode 0600)
+	envForce      bool
+	envSafeDelete bool // Seal mode only: safe-delete plaintext after durable verification
+	envFocus      int  // 0=key, 1=in, 2=out, 3=aad|ssout, 4=force, 5=safe-delete(seal), 6=run
 
 	// Tab 4: Sign (Sign / Verify)
 	sigMode     SigMode
@@ -186,6 +188,11 @@ type App struct {
 	modalGen      uint64
 	modalProbe    FileProbe
 
+	// High-friction Safe Delete confirmation modal (Tab 1: Vault)
+	safeDelProbe    FileProbe
+	safeDelConfirm  ktui.Input
+	safeDelExpected string
+
 	// Async single-flight crypto operation state
 	opSeq    uint64
 	activeOp *activeOpState
@@ -208,6 +215,7 @@ type App struct {
 	bLog       ktui.Binding
 	bBrowse    ktui.Binding
 	bForce     ktui.Binding
+	bSealDel   ktui.Binding
 	bRun       ktui.Binding
 	bMode      ktui.Binding
 	bReload    ktui.Binding
@@ -220,6 +228,7 @@ type App struct {
 	bSign      ktui.Binding
 	bVerify    ktui.Binding
 	bChmod     ktui.Binding
+	bSafeDel   ktui.Binding
 	bCancel    ktui.Binding
 	bPolicyCat ktui.Binding
 	bPolicyFin ktui.Binding
@@ -254,7 +263,7 @@ func New(cfg Config) *App {
 		cfg.Now = time.Now
 	}
 	if cfg.TuiVersion == "" {
-		cfg.TuiVersion = "3.0.0"
+		cfg.TuiVersion = "3.1.0"
 	}
 	if cfg.Debounce == 0 {
 		cfg.Debounce = 25 * time.Millisecond
@@ -290,6 +299,7 @@ func New(cfg Config) *App {
 		bLog:       ktui.Bind("log", 'L'),
 		bBrowse:    ktui.Bind("browse", ktui.Ctrl|'o'),
 		bForce:     ktui.Bind("force", ktui.KeyF6, ktui.Alt|'f'),
+		bSealDel:   ktui.Bind("seal-del", ktui.Alt|'d'),
 		bRun:       ktui.Bind("run", ktui.KeyF5, ktui.Ctrl|ktui.KeyEnter),
 		bMode:      ktui.Bind("mode", ktui.KeyF2, ktui.Alt|'m'),
 		bReload:    ktui.Bind("reload", 'r'),
@@ -302,13 +312,14 @@ func New(cfg Config) *App {
 		bSign:      ktui.Bind("sign", 'g'),
 		bVerify:    ktui.Bind("verify", 'v'),
 		bChmod:     ktui.Bind("chmod 0600", 'p'),
+		bSafeDel:   ktui.Bind("safe-del", 'x', ktui.KeyDelete),
 		bCancel:    ktui.Bind("cancel", ktui.KeyEsc),
 		bPolicyCat: ktui.Bind("L3/L5", 'c'),
 		bPolicyFin: ktui.Bind("finalized", 'f'),
 		bPolicyDen: ktui.Bind("deny", ' '),
 	}
 
-	a.helpVaultLeft = []ktui.Binding{a.bSeal, a.bOpen, a.bSign, a.bVerify, a.bReload, a.bFilter}
+	a.helpVaultLeft = []ktui.Binding{a.bSeal, a.bOpen, a.bSign, a.bVerify, a.bSafeDel, a.bReload, a.bFilter}
 	a.helpVaultRight = []ktui.Binding{a.bLog, a.bHelp, a.bQuit}
 	a.helpSuiteLeft = []ktui.Binding{a.bPolicyCat, a.bPolicyFin, a.bPolicyDen}
 	a.helpSuiteRight = []ktui.Binding{a.bHelp, a.bQuit}
@@ -522,6 +533,7 @@ func (a *App) addLog(level, msg string) {
 func (a *App) resetForceFlags() {
 	a.kgForce = false
 	a.envForce = false
+	a.envSafeDelete = false
 	a.sigForce = false
 }
 
@@ -656,7 +668,7 @@ func (a *App) applyPairResult(msg pairResultMsg) {
 	if msg.Tab == TabEnvelope && (msg.EnvMode == EnvOpen || msg.EnvMode == EnvDecaps) {
 		if a.envMode == msg.EnvMode && a.envKey.Text == "" {
 			a.envKey.Set(msg.KeyPath)
-			a.envFocus = 5
+			a.envFocus = 6
 		}
 	}
 }
@@ -885,8 +897,48 @@ func (a *App) handleModal(ev ktui.Event) bool {
 			}
 			a.modal = modalNone
 		}
+	case modalSafeDelete:
+		if a.safeDelConfirm.Handle(ev) {
+			a.safeDelConfirm.Err = nil
+			return true
+		}
+		if ev.Key == ktui.KeyEnter && !a.pasteGuard {
+			typed := strings.TrimSpace(a.safeDelConfirm.Text)
+			if typed != a.safeDelExpected {
+				a.safeDelConfirm.Err = fmt.Errorf("type %q to confirm irreversible deletion", a.safeDelExpected)
+				return true
+			}
+			target := a.safeDelProbe.Path
+			a.modal = modalNone
+			a.safeDelConfirm.Set("")
+			a.startOp(OpRequest{Kind: OpSafeDelete, InPath: target, Passes: 1})
+		}
 	}
 	return true
+}
+
+func (a *App) openSafeDeleteModal(p FileProbe) {
+	if p.Path == "" || (p.Kind != ProbePlain && p.Kind != ProbeWireV5 && p.Kind != ProbeWireInvalid) {
+		return
+	}
+	if p.Nlink > 1 {
+		a.addLog("WARN", fmt.Sprintf("Refusing safe-delete on %s: file has %d hardlinks (use k-mosaic-cli safe-delete -allow-hardlinks)",
+			SanitizeDisplay(filepath.Base(p.Path), 48), p.Nlink))
+		return
+	}
+	expected := "DELETE"
+	if p.Kind == ProbeWireV5 && (p.WireObj.ObjType == wire.TypeKEMSecretKey || p.WireObj.ObjType == wire.TypeSignSecretKey) {
+		expected = SanitizeDisplay(filepath.Base(p.Path), 64)
+	}
+	a.safeDelProbe = p
+	a.safeDelExpected = expected
+	a.safeDelConfirm = ktui.Input{
+		Hint:  fmt.Sprintf("type %s and press Enter", expected),
+		Limit: 128,
+		Style: stFieldFocus,
+	}
+	a.safeDelConfirm.Set("")
+	a.modal = modalSafeDelete
 }
 
 func (a *App) openFilePickerModal(title string, target *ktui.Input, dirsOnly bool, onPick func(string)) {
@@ -1009,6 +1061,11 @@ func (a *App) handleVault(ev ktui.Event) {
 				a.startOp(OpRequest{Kind: OpChmodSK, KeyPath: p.Path})
 				return
 			}
+		case 'x', ktui.KeyDelete:
+			if p.Kind == ProbePlain || p.Kind == ProbeWireV5 || p.Kind == ProbeWireInvalid {
+				a.openSafeDeleteModal(p)
+				return
+			}
 		}
 	}
 
@@ -1101,7 +1158,7 @@ func (a *App) jumpVaultToEncaps(p FileProbe) {
 	a.envOut.Set(stem + ".ct")
 	a.envSSOut.Set(stem + ".ss")
 	a.envOutDirty = false
-	a.envFocus = 5
+	a.envFocus = 6
 }
 
 func (a *App) jumpVaultToDecaps(p FileProbe) {
@@ -1247,6 +1304,7 @@ func (a *App) submitKeygen() {
 func (a *App) setEnvMode(m EnvMode) {
 	a.envMode = m
 	a.envForce = false
+	a.envSafeDelete = false
 	switch m {
 	case EnvSeal:
 		a.envKey.Hint = "KEM public key (.pk) — Ctrl+O to browse"
@@ -1268,7 +1326,7 @@ func (a *App) setEnvMode(m EnvMode) {
 		a.envOut.Hint = "output shared secret path (.ss, mode 0600)"
 	}
 	// Clamp focus away from any field hidden by the new mode.
-	if (a.envFocus == 1 && m == EnvEncaps) || (a.envFocus == 3 && m == EnvDecaps) {
+	if (a.envFocus == 1 && m == EnvEncaps) || (a.envFocus == 3 && m == EnvDecaps) || (a.envFocus == 5 && m != EnvSeal) {
 		a.envFocus = a.nextEnvFocus(1)
 	}
 }
@@ -1288,6 +1346,10 @@ func (a *App) handleEnvelope(ev ktui.Event) {
 	}
 	if a.bForce.Is(ev) {
 		a.envForce = !a.envForce
+		return
+	}
+	if a.envMode == EnvSeal && a.bSealDel.Is(ev) {
+		a.envSafeDelete = !a.envSafeDelete
 		return
 	}
 	if a.bBrowse.Is(ev) {
@@ -1351,6 +1413,11 @@ func (a *App) handleEnvelope(ev ktui.Event) {
 			return
 		}
 	case 5:
+		if a.envMode == EnvSeal && (ev.Key == ' ' || (ev.Key == ktui.KeyEnter && !a.pasteGuard)) {
+			a.envSafeDelete = !a.envSafeDelete
+			return
+		}
+	case 6:
 		if ev.Key == ktui.KeyEnter && !a.pasteGuard {
 			a.submitEnvelope()
 			return
@@ -1371,12 +1438,15 @@ func (a *App) handleEnvelope(ev ktui.Event) {
 
 func (a *App) nextEnvFocus(delta int) int {
 	f := a.envFocus
-	for i := 0; i < 6; i++ {
-		f = (f + delta + 6) % 6
+	for i := 0; i < 7; i++ {
+		f = (f + delta + 7) % 7
 		if f == 1 && a.envMode == EnvEncaps {
 			continue
 		}
 		if f == 3 && a.envMode == EnvDecaps {
+			continue
+		}
+		if f == 5 && a.envMode != EnvSeal {
 			continue
 		}
 		return f
@@ -1404,6 +1474,8 @@ func (a *App) submitEnvelope() {
 		req.Kind = OpSeal
 		req.InPath = strings.TrimSpace(a.envIn.Text)
 		req.AAD = a.envAAD.Text
+		req.SafeDelete = a.envSafeDelete
+		req.Passes = 1
 	case EnvOpen:
 		if a.envIn.Err != nil || a.envAAD.Err != nil {
 			a.addLog("ERR", "fix invalid fields before running")
@@ -1813,12 +1885,15 @@ func (a *App) drawInspector(v ktui.View, p FileProbe, showHex bool) {
 			v.Print(1, y, stAmber, "! > 64 MiB: use Streaming Sign or k-mosaic-cli seal")
 		}
 		y += 2
-		v.Print(1, y, stCyanBold, "Actions: [s] Seal   [g] Sign   [v] Verify")
+		v.PrintFit(1, y, stCyanBold, "Actions: [s] Seal   [g] Sign   [v] Verify   [x] Safe-Del")
 		return
 	case ProbeWireInvalid:
 		v.Print(1, y, stRedBold, "INVALID Wire Format v5 Object")
 		y++
 		v.PrintFit(1, y, stRed, p.ErrMsg)
+		if y+1 < v.H {
+			v.PrintFit(1, v.H-1, stCyanBold, "Actions: [x] Safe-Del")
+		}
 		return
 	case ProbeWireV5:
 		obj := p.WireObj
@@ -1888,6 +1963,7 @@ func vaultActionHint(objType uint8, broadPerm bool) string {
 	if broadPerm {
 		parts = append(parts, "[p] chmod 0600")
 	}
+	parts = append(parts, "[x] Safe-Del")
 	return strings.Join(parts, "   ")
 }
 
@@ -1991,16 +2067,31 @@ func (a *App) drawEnvelope(v ktui.View) {
 		a.drawFieldRow(&form, "AAD (opt)", &a.envAAD, a.envFocus == 3, "")
 	}
 
-	if form.H >= 5 {
+	if a.envMode == EnvSeal && form.H >= 3 {
+		sdRow := form.CutTop(1)
+		sdCheck := "[ ]"
+		sdSt := stMuted
+		if a.envSafeDelete {
+			sdCheck = "[x]"
+			sdSt = stRedBold
+		}
+		if a.envFocus == 5 {
+			sdSt.Attr |= ktui.Underline
+		}
+		sdRow.PrintFit(1, 0, sdSt, sdCheck+" Safe-delete plaintext after verified Seal (Alt+D · irreversible)")
+		if form.H >= 4 {
+			form.CutTop(1)
+		}
+	} else if form.H >= 5 {
 		note := form.CutTop(2)
-		if a.envMode == EnvSeal || a.envMode == EnvOpen {
+		if a.envMode == EnvOpen {
 			note.PrintFit(1, 0, stMuted, "AES-256-GCM + Chan-Rogaway Dual-Hash CTX (TUI cap: 64 MiB; use k-mosaic-cli for larger files)")
 		} else {
 			note.PrintFit(1, 0, stMuted, "Shared secret (32 B) is written atomically to mode 0600 file — never printed to terminal")
 		}
 	}
 
-	a.drawToggleAndRun(&form, a.envForce, a.envFocus == 4, a.envFocus == 5, "Run "+envModeNames[a.envMode])
+	a.drawToggleAndRun(&form, a.envForce, a.envFocus == 4, a.envFocus == 6, "Run "+envModeNames[a.envMode])
 }
 
 func (a *App) drawSign(v ktui.View) {
@@ -2162,7 +2253,7 @@ func (a *App) drawModal(v ktui.View) {
 	switch a.modal {
 	case modalHelp:
 		w := min(v.W-4, 74)
-		h := min(v.H-4, 18)
+		h := min(v.H-4, 19)
 		box := v.Center(w, h).Paint(ktui.Style{Fg: colText, Bg: colBgDark}).Box(ktui.Rounded, stBorderAct, "kMOSAIC v3 TUI Keybindings (Esc to close)")
 		a.help.Full = true
 		a.help.Draw(box,
@@ -2171,8 +2262,8 @@ func (a *App) drawModal(v ktui.View) {
 				ktui.Bind("Always switch", ktui.Alt|'1', ktui.Alt|'5'),
 				a.bHelp, a.bLog, a.bQuit,
 			},
-			[]ktui.Binding{a.bSeal, a.bOpen, a.bEncaps, a.bDecaps, a.bSign, a.bVerify, a.bChmod},
-			[]ktui.Binding{a.bBrowse, a.bForce, a.bMode, a.bRun, a.bCancel},
+			[]ktui.Binding{a.bSeal, a.bOpen, a.bEncaps, a.bDecaps, a.bSign, a.bVerify, a.bChmod, a.bSafeDel},
+			[]ktui.Binding{a.bBrowse, a.bForce, a.bSealDel, a.bMode, a.bRun, a.bCancel},
 		)
 		a.help.Full = false
 	case modalLog:
@@ -2199,6 +2290,45 @@ func (a *App) drawModal(v ktui.View) {
 		} else {
 			foot.Print(1, 1, stCyan, "Enter: pick file / open dir  |  Backspace: parent  |  Esc: cancel")
 		}
+	case modalSafeDelete:
+		w := min(v.W-4, 78)
+		h := min(v.H-4, 15)
+		box := v.Center(w, h).Paint(ktui.Style{Fg: colText, Bg: colBgDark}).Box(ktui.Rounded, stRedBold, "Safe Delete (Encrypt Then Delete) — Esc to cancel")
+		p := a.safeDelProbe
+		base := SanitizeDisplay(filepath.Base(p.Path), 56)
+		y := 0
+		box.PrintFit(1, y, stBold, fmt.Sprintf("Target: %s (%s)", base, FormatBytes(p.Size)))
+		y++
+		if p.Kind == ProbeWireV5 {
+			obj := p.WireObj
+			if obj.ObjType == wire.TypeKEMSecretKey || obj.ObjType == wire.TypeSignSecretKey {
+				box.PrintFit(1, y, stRedBold, fmt.Sprintf("! SECRET KEY (%s) — irreversible loss of decryption/signing", obj.SuiteName))
+			} else {
+				box.PrintFit(1, y, stAmber, fmt.Sprintf("Wire v5: %s · %s (L%d)", obj.TypeName, obj.SuiteName, obj.Category))
+			}
+			y++
+		}
+		y++
+		if y < box.H-4 {
+			box.PrintFit(1, y, stText, "Encrypts in place (ephemeral AES-256-CTR), wipes key, renames & unlinks.")
+			y++
+		}
+		if y < box.H-3 {
+			box.PrintFit(1, y, stMuted, "Best-effort: SSD wear-leveling / CoW FS (APFS/ZFS/Btrfs) may retain blocks.")
+			y += 2
+		}
+		if y < box.H-1 {
+			box.PrintFit(1, y, stAmberBold, fmt.Sprintf("Type %q and press Enter to permanently erase:", a.safeDelExpected))
+			y++
+		}
+		if y < box.H {
+			a.safeDelConfirm.Style = stFieldFocus
+			a.safeDelConfirm.Draw(box.Sub(1, y, max(1, box.W-2), 1), true)
+			y++
+		}
+		if a.safeDelConfirm.Err != nil && y < box.H {
+			box.PrintFit(1, y, stRedBold, "✗ "+SanitizeDisplay(a.safeDelConfirm.Err.Error(), 70))
+		}
 	}
 }
 
@@ -2220,6 +2350,9 @@ func (a *App) Busy() bool { return a.activeOp != nil }
 
 // ForceActive reports whether any form currently has Force overwrite enabled.
 func (a *App) ForceActive() bool { return a.kgForce || a.envForce || a.sigForce }
+
+// SafeDeleteActive reports whether Envelope Seal currently has Safe-delete enabled.
+func (a *App) SafeDeleteActive() bool { return a.envSafeDelete }
 
 // StatusBanner returns the current sanitized status bar text.
 func (a *App) StatusBanner() string { return a.statusBanner }

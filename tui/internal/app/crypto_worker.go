@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -14,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/BackendStack21/k-mosaic-go/tui/v3/internal/fsutil"
+	"github.com/BackendStack21/k-mosaic-go/v3/combiner"
 	"github.com/BackendStack21/k-mosaic-go/v3/kem"
 	"github.com/BackendStack21/k-mosaic-go/v3/sign"
 	"github.com/BackendStack21/k-mosaic-go/v3/suite"
@@ -49,6 +51,7 @@ const (
 	OpSign
 	OpVerify
 	OpChmodSK
+	OpSafeDelete
 )
 
 func (k OpKind) String() string {
@@ -69,6 +72,8 @@ func (k OpKind) String() string {
 		return "Verify"
 	case OpChmodSK:
 		return "chmod 0600"
+	case OpSafeDelete:
+		return "Safe-Delete"
 	default:
 		return "Op"
 	}
@@ -77,18 +82,22 @@ func (k OpKind) String() string {
 // OpRequest specifies an asynchronous worker request. It contains only paths,
 // public parameters, and policy — never raw secret key material.
 type OpRequest struct {
-	ID       uint64
-	Kind     OpKind
-	IsKEM    bool
-	SuiteID  suite.SuiteID
-	KeyPath  string // pk or sk depending on Kind
-	InPath   string // plaintext, envelope, ct, or file to sign/verify
-	OutPath  string // primary output path (pk for keygen, env/pt/ct/sig otherwise)
-	OutPath2 string // secondary output path (sk for keygen, ss for encaps)
-	AAD      string // Envelope AAD (<= MaxAADBytes)
-	Context  string // TE-SIG FIPS context (<= suite.MaxContextLen bytes)
-	Force    bool
-	Policy   suite.Policy
+	ID             uint64
+	Kind           OpKind
+	IsKEM          bool
+	SuiteID        suite.SuiteID
+	KeyPath        string // pk or sk depending on Kind
+	InPath         string // plaintext, envelope, ct, file to sign/verify, or safe-delete target
+	OutPath        string // primary output path (pk for keygen, env/pt/ct/sig otherwise)
+	OutPath2       string // secondary output path (sk for keygen, ss for encaps)
+	AAD            string // Envelope AAD (<= MaxAADBytes)
+	Context        string // TE-SIG FIPS context (<= suite.MaxContextLen bytes)
+	Force          bool
+	SafeDelete     bool // OpSeal: safe-delete InPath after durable verification of OutPath
+	Passes         int  // OpSafeDelete / OpSeal+SafeDelete: overwrite passes (0 => 1)
+	ZeroPass       bool
+	AllowHardlinks bool
+	Policy         suite.Policy
 }
 
 // OpResult is posted via Term.Post back to the UI event loop. It strictly holds
@@ -189,6 +198,9 @@ func ValidateOpSyntax(req OpRequest) error {
 		if err := checkMeta("AAD", req.AAD, MaxAADBytes); err != nil {
 			return err
 		}
+		if req.Passes < 0 || req.Passes > fsutil.MaxSafeDeletePasses {
+			return fmt.Errorf("safe-delete passes %d must be in 0..%d", req.Passes, fsutil.MaxSafeDeletePasses)
+		}
 	case OpOpen:
 		if err := checkPath("secret key", req.KeyPath); err != nil {
 			return err
@@ -252,6 +264,13 @@ func ValidateOpSyntax(req OpRequest) error {
 		if err := checkPath("secret key", req.KeyPath); err != nil {
 			return err
 		}
+	case OpSafeDelete:
+		if err := checkPath("target file", req.InPath); err != nil {
+			return err
+		}
+		if req.Passes < 0 || req.Passes > fsutil.MaxSafeDeletePasses {
+			return fmt.Errorf("safe-delete passes %d must be in 0..%d", req.Passes, fsutil.MaxSafeDeletePasses)
+		}
 	default:
 		return errors.New("unknown operation kind")
 	}
@@ -281,6 +300,14 @@ func ValidateOpRequest(req OpRequest) error {
 	case OpSeal, OpOpen:
 		if fsutil.SamePath(req.OutPath, req.KeyPath) || fsutil.SamePath(req.OutPath, req.InPath) {
 			return errors.New("output path must not collide with key or input path")
+		}
+		if req.Kind == OpSeal && req.SafeDelete {
+			if fsutil.SamePath(req.InPath, req.KeyPath) {
+				return errors.New("input path must not collide with public key when safe-delete is enabled")
+			}
+			if _, _, err := fsutil.PreflightSafeDelete(req.InPath, req.AllowHardlinks); err != nil {
+				return err
+			}
 		}
 		if !req.Force {
 			if err := fsutil.EnsureNotExists(req.OutPath); err != nil {
@@ -397,6 +424,8 @@ func RunOp(ctx context.Context, req OpRequest, progressDone, progressTotal *atom
 		return runVerify(ctx, req, res, progressDone, progressTotal)
 	case OpChmodSK:
 		return runChmodSK(ctx, req, res)
+	case OpSafeDelete:
+		return runSafeDelete(ctx, req, res, progressDone, progressTotal)
 	default:
 		res.Err = "unsupported operation"
 		return res
@@ -515,7 +544,78 @@ func runSeal(ctx context.Context, req OpRequest, res OpResult, done, total *atom
 	res.SuiteName = ek.Info().Name
 	res.OutputPath = req.OutPath
 	res.BytesProcessed = int64(len(pt))
+
+	if req.SafeDelete {
+		if err := fsutil.VerifyFileMatchesBytes(req.OutPath, env); err != nil {
+			res.Err = SanitizeDisplay(fmt.Sprintf("sealed output verification failed (plaintext preserved): %v", err), 200)
+			return res
+		}
+		hdr, outSt, err := fsutil.ReadWireHeaderPrefix(req.OutPath)
+		if err != nil || len(hdr) > len(env) || !bytes.Equal(hdr, env[:len(hdr)]) {
+			res.Err = "sealed output header verification failed (plaintext preserved)"
+			return res
+		}
+		obj, err := wire.InspectHeaderAndSize(hdr, outSt.Size(), combiner.MaxPlaintextSize)
+		if err != nil || obj.ObjType != wire.TypeEnvelope || obj.SuiteID != ek.SuiteID() {
+			res.Err = "sealed output Wire v5 validation failed (plaintext preserved)"
+			return res
+		}
+		delRes, err := fsutil.SafeDelete(req.InPath, fsutil.SafeDeleteOptions{
+			Passes:         req.Passes,
+			ZeroPass:       req.ZeroPass,
+			AllowHardlinks: req.AllowHardlinks,
+			Context:        ctx,
+		})
+		if err != nil {
+			if errors.Is(err, context.Canceled) {
+				res.Cancelled = true
+				res.Err = "sealed envelope saved, but safe-delete was cancelled"
+				return res
+			}
+			res.Err = SanitizeDisplay(fmt.Sprintf("sealed envelope verified, but safe-delete failed: %v", err), 200)
+			return res
+		}
+		res.Summary = fmt.Sprintf("Sealed %s -> %s (%s); safe-deleted %s (%d pass)",
+			FormatBytes(int64(len(pt))), FormatBytes(int64(len(env))), ek.Info().Name,
+			SanitizeDisplay(filepath.Base(req.InPath), 40), delRes.Passes)
+		return res
+	}
+
 	res.Summary = fmt.Sprintf("Sealed %s -> %s (%s)", FormatBytes(int64(len(pt))), FormatBytes(int64(len(env))), ek.Info().Name)
+	return res
+}
+
+func runSafeDelete(ctx context.Context, req OpRequest, res OpResult, done, total *atomic.Int64) OpResult {
+	delRes, err := fsutil.SafeDelete(req.InPath, fsutil.SafeDeleteOptions{
+		Passes:         req.Passes,
+		ZeroPass:       req.ZeroPass,
+		AllowHardlinks: req.AllowHardlinks,
+		Context:        ctx,
+		OnProgress: func(d, tot int64) {
+			if total != nil {
+				total.Store(tot)
+			}
+			if done != nil {
+				done.Store(d)
+			}
+		},
+	})
+	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			res.Cancelled = true
+			res.Err = "operation cancelled"
+			return res
+		}
+		res.Err = SanitizeDisplay(err.Error(), 200)
+		return res
+	}
+	res.BytesProcessed = delRes.Bytes
+	passWord := "pass"
+	if delRes.Passes != 1 {
+		passWord = "passes"
+	}
+	res.Summary = fmt.Sprintf("Safe-deleted %s (%s, %d %s)",
+		SanitizeDisplay(filepath.Base(req.InPath), 48), FormatBytes(delRes.Bytes), delRes.Passes, passWord)
 	return res
 }
 

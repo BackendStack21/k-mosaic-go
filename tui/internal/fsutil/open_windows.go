@@ -113,3 +113,68 @@ func restrictSecretFileACL(path string) error {
 	}
 	return nil
 }
+
+const (
+	closeBeforeRename = true
+	fileTypeDisk      = 1
+)
+
+var procGetFileType = modKernel32.NewProc("GetFileType")
+
+func openRegularRWNoFollow(path string) (*os.File, os.FileInfo, error) {
+	pre, err := os.Lstat(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	if pre.IsDir() {
+		return nil, nil, fmt.Errorf("%q is a directory", path)
+	}
+	if !pre.Mode().IsRegular() {
+		return nil, nil, fmt.Errorf("%q is not a regular file", path)
+	}
+
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	ft, _, _ := procGetFileType.Call(f.Fd())
+	if ft != fileTypeDisk {
+		f.Close()
+		return nil, nil, fmt.Errorf("%q is not a disk file", path)
+	}
+	st, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, nil, err
+	}
+	if !st.Mode().IsRegular() || !os.SameFile(pre, st) {
+		f.Close()
+		return nil, nil, fmt.Errorf("%q is not a regular file", path)
+	}
+	return f, st, nil
+}
+
+func fileLinkCount(_ os.FileInfo, f *os.File) (uint64, bool) {
+	if f == nil {
+		return 0, false
+	}
+	var info syscall.ByHandleFileInformation
+	if err := syscall.GetFileInformationByHandle(syscall.Handle(f.Fd()), &info); err != nil {
+		return 0, false
+	}
+	return uint64(info.NumberOfLinks), true
+}
+
+// FileLinkCount returns the hardlink count of path on Windows without following
+// reparse points/symlinks.
+func FileLinkCount(path string) (uint64, bool) {
+	f, _, err := OpenRegularNoBlock(path, true)
+	if err != nil {
+		return 0, false
+	}
+	defer f.Close()
+	return fileLinkCount(nil, f)
+}
+
+// SyncDir is a no-op on Windows where directory handles are not fsynced.
+func SyncDir(string) {}

@@ -43,3 +43,40 @@ func OpenRegularNoBlock(path string, noFollow bool) (*os.File, os.FileInfo, erro
 }
 
 func restrictSecretFileACL(string) error { return nil }
+
+const closeBeforeRename = true
+
+func openRegularRWNoFollow(path string) (*os.File, os.FileInfo, error) {
+	pre, err := os.Lstat(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	if pre.IsDir() {
+		return nil, nil, fmt.Errorf("%q is a directory", path)
+	}
+	if !pre.Mode().IsRegular() {
+		return nil, nil, fmt.Errorf("%q is not a regular file", path)
+	}
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	st, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, nil, err
+	}
+	if !st.Mode().IsRegular() || !os.SameFile(pre, st) {
+		f.Close()
+		return nil, nil, fmt.Errorf("%q is not a regular file", path)
+	}
+	return f, st, nil
+}
+
+func fileLinkCount(os.FileInfo, *os.File) (uint64, bool) { return 0, false }
+
+// FileLinkCount returns (0, false) on platforms without link-count inspection.
+func FileLinkCount(string) (uint64, bool) { return 0, false }
+
+// SyncDir is a no-op on non-Unix platforms.
+func SyncDir(string) {}

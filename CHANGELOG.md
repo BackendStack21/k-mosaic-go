@@ -1,5 +1,23 @@
 # Changelog
 
+## v3.1.0 — Safe Delete (Encrypt-Then-Delete) for CLI & TUI (2027-01-01)
+
+### Added
+- **Cryptographic Safe Delete Engine (`internal/fsutil/safedelete.go`, mirrored in `tui/internal/fsutil/`)**:
+  - In-place streaming **encrypt-then-delete** in fixed 256 KiB chunks (`O(1)` memory) using fresh per-pass ephemeral AES-256-CTR keys derived from 64 B `crypto/rand` seeds via pure-Go `HMAC-SHA-512 ⊕ SHAKE256` (`kmosaic-v3-safedel\x00`), wiping seeds and key material immediately after `fsync`.
+  - Optional final zero-fill pass (`-zero`), configurable passes (`1..32`), `Truncate(0)` + `fsync`, random filename obfuscation (`.kmosaic-del-<16hex>`) before unlink, and parent directory `fsync`.
+  - Hardened OS/FS invariants: refuses symlinks (`O_NOFOLLOW`), directories, FIFOs/devices/sockets (`O_NONBLOCK` / Windows `GetFileType == FILE_TYPE_DISK`), read-only files, and hardlinked files (`nlink > 1`) unless explicitly overridden (`-allow-hardlinks`).
+- **CLI (`k-mosaic-cli`)**:
+  - New `safe-delete -yes [-passes 1..32] [-zero] [-allow-hardlinks] <file> [file...]` subcommand.
+  - Enhanced `seal -delete [-passes 1..32] [-zero] [-allow-hardlinks]`: runs safe-delete preflight before sealing, writes `-out` atomically, verifies exact on-disk size, SHA-512 digest, and Wire Format v5 envelope header/suite before erasing `-in`, and returns exit code `3` if sealing succeeded but deleting `-in` failed.
+- **TUI (`k-mosaic-tui`)**:
+  - Vault shortcut `x` / `Del` opens a high-friction **Safe Delete confirmation modal** displaying file metadata, red Secret Key warning, SSD/CoW best-effort caveat, paste-spoof protection, and explicit confirmation (`DELETE` for regular files, exact filename for `.sk` secret keys).
+  - Envelope `Seal` mode adds an opt-in `[ ] Safe-delete plaintext after verified Seal` toggle (`Alt+D`, OFF by default, auto-reset on tab/mode switch and operation completion).
+
+## v3.0.1 — Security Audit Remediations & SLSA Build Provenance (2026-12-30)
+
+- Fixed all 12 external security-review findings (`A-1`..`A-9`, `P-1`..`P-2`, `C-1`): removed TUI verify-key auto-pairing and added trusted key SHA-256 fingerprints to verify banners; enabled GitHub SLSA Build Provenance attestations (`--verify-attestation` in `install.sh`), pinned all Actions by SHA and Go `1.24.3`, enabled `KMOSAIC_TIMING_TESTS=1` Dudect tests in CI; added runtime `*WithPolicy` enforcement across all KEM/SIG ops; domain-separated raw KEM `K32` from envelope `K64`; hardened `open` pre-read header checks, `SIGINT`/`SIGTERM` temp cleanup, `keygen` PK-before-SK ordering, terminal escape sanitization, Windows protected owner-only DACL, constant-time `sampleInBall`, and `verify -h` exit code `2`.
+
 ## v3.0.0 — Complete Ground-Up Post-Quantum Rewrite (2026-12-30)
 
 `kMOSAIC v3` (`github.com/BackendStack21/k-mosaic-go/v3`) is a complete, breaking architectural rewrite replacing all prior designs and wire formats with standardized, strictly orthogonal post-quantum cryptography hardened against 2026 cryptanalytic findings.
